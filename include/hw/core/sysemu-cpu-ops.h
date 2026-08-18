@@ -24,7 +24,7 @@ typedef struct SysemuCPUOps {
      * is held or acquire it unconditionally.  State shared with other
      * threads must use appropriate synchronization.
      */
-    bool (*has_work)(CPUState *cpu); /* MANDATORY NON-NULL */
+    bool (*has_work)(const CPUState *cpu); /* MANDATORY NON-NULL */
     /**
      * @get_memory_mapping: Callback for obtaining the memory mappings.
      */
