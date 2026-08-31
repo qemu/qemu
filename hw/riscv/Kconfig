@@ -190,6 +190,7 @@ config K230
     select K230_GSDMA
     select K230_DECOMP_GZIP
     select DWC_SSI
+    select SSI_M25P80
 
 config SOPHGO_CV1800B
     bool
