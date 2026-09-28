@@ -354,10 +354,12 @@ target_ulong HELPER(read_interval_timer)(void)
        Just pass through the host cpu clock ticks.  */
     return cpu_get_host_ticks();
 #else
-    /* In system mode we have access to a decent high-resolution clock.
-       In order to make OS-level time accounting work with the cr16,
-       present it with a well-timed clock fixed at 250MHz.  */
-    return qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) >> 2;
+    /*
+     * In system mode we have access to a decent high-resolution clock.
+     * In order to make OS-level time accounting work with the cr16,
+     * present it with a well-timed clock, by default at 250MHz.
+     */
+    return hppa_read_interval_timer();
 #endif
 }
 

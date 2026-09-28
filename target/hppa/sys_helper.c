@@ -26,22 +26,35 @@
 #include "system/system.h"
 #include "chardev/char-fe.h"
 
+/* Rate of the interval timer (CR16) in MHz, may be changed by the board. */
+static uint32_t interval_timer_mhz = 250;
+
+void hppa_set_interval_timer_mhz(uint32_t mhz)
+{
+    assert(mhz > 0);
+    interval_timer_mhz = mhz;
+}
+
+uint64_t hppa_read_interval_timer(void)
+{
+    return muldiv64(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                    interval_timer_mhz, 1000);
+}
+
 void HELPER(write_interval_timer)(CPUHPPAState *env, target_ulong val)
 {
     HPPACPU *cpu = env_archcpu(env);
     uint64_t current = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    uint64_t ticks = muldiv64(current, interval_timer_mhz, 1000);
     uint64_t timeout;
 
-    /*
-     * Even in 64-bit mode, the comparator is always 32-bit.  But the
-     * value we expose to the guest is 1/4 of the speed of the clock,
-     * so moosh in 34 bits.
-     */
-    timeout = deposit64(current, 0, 34, (uint64_t)val << 2);
+    /* Even in 64-bit mode, the comparator is always 32-bit.  */
+    ticks = deposit64(ticks, 0, 32, val);
+    timeout = muldiv64(ticks, 1000, interval_timer_mhz);
 
-    /* If the mooshing puts the clock in the past, advance to next round.  */
+    /* If this puts the timer in the past, advance to next round.  */
     if (timeout < current + 1000) {
-        timeout += 1ULL << 34;
+        timeout = muldiv64(ticks + (1ULL << 32), 1000, interval_timer_mhz);
     }
 
     cpu->env.cr[CR_IT] = timeout;

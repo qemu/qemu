@@ -35,6 +35,7 @@
 #include "hppa_hardware.h"
 #include "qemu/units.h"
 #include "qapi/error.h"
+#include "qapi/visitor.h"
 #include "net/net.h"
 #include "qemu/log.h"
 
@@ -46,6 +47,7 @@ struct HppaMachineState {
 
     DeviceState *lasi_dev;
     uint64_t memsplit_addr;
+    uint32_t cpu_mhz;
 };
 
 #define MIN_SEABIOS_HPPA_VERSION 26 /* require at least this fw version */
@@ -206,6 +208,7 @@ static FWCfgState *create_fw_cfg(MachineState *ms, PCIBus *pci_bus,
 {
     FWCfgState *fw_cfg;
     uint64_t val;
+    uint32_t val32;
     const char qemu_version[] = QEMU_VERSION;
     MachineClass *mc = MACHINE_GET_CLASS(ms);
     int btlb_entries = HPPA_BTLB_ENTRIES(&cpu[0]->env);
@@ -236,6 +239,10 @@ static FWCfgState *create_fw_cfg(MachineState *ms, PCIBus *pci_bus,
     val = cpu_to_le64(hpm->memsplit_addr);
     fw_cfg_add_file(fw_cfg, "/etc/hppa/memsplit-addr",
                     g_memdup2(&val, sizeof(val)), sizeof(val));
+
+    val32 = cpu_to_le32(hpm->cpu_mhz);
+    fw_cfg_add_file(fw_cfg, "/etc/hppa/cpu-mhz",
+                    g_memdup2(&val32, sizeof(val32)), sizeof(val32));
 
     val = cpu_to_le64(soft_power_reg);
     fw_cfg_add_file(fw_cfg, "/etc/hppa/power-button-addr",
@@ -302,6 +309,7 @@ static TranslateFn *machine_HP_common_init_cpus(MachineState *machine,
         cpu[i] = HPPA_CPU(cpu_create(machine->cpu_type));
         cpu[i]->env.cpu_hpa = initial_cpu_hpa + i * 0x1000;
     }
+    hppa_set_interval_timer_mhz(HPPA_COMMON_MACHINE(machine)->cpu_mhz);
 
     /* Initialize memory */
     if (hppa_is_pa20(&cpu[0]->env)) {
@@ -957,6 +965,40 @@ static void hppa_nmi(NMIState *ns)
     }
 }
 
+static void hppa_machine_get_cpu_mhz(Object *obj, Visitor *v,
+                                     const char *name, void *opaque,
+                                     Error **errp)
+{
+    HppaMachineState *hpm = HPPA_COMMON_MACHINE(obj);
+
+    visit_type_uint32(v, name, &hpm->cpu_mhz, errp);
+}
+
+static void hppa_machine_set_cpu_mhz(Object *obj, Visitor *v,
+                                     const char *name, void *opaque,
+                                     Error **errp)
+{
+    HppaMachineState *hpm = HPPA_COMMON_MACHINE(obj);
+    uint32_t value;
+
+    if (!visit_type_uint32(v, name, &value, errp)) {
+        return;
+    }
+    /* the firmware computes the rate in Hz with 32-bit arithmetic */
+    if (value < 1 || value > 4000) {
+        error_setg(errp, "cpu-mhz must be between 1 and 4000");
+        return;
+    }
+    hpm->cpu_mhz = value;
+}
+
+static void hppa_machine_common_instance_init(Object *obj)
+{
+    HppaMachineState *hpm = HPPA_COMMON_MACHINE(obj);
+
+    hpm->cpu_mhz = CPU_CLOCK_MHZ;
+}
+
 static void hppa_machine_common_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -971,6 +1013,14 @@ static void hppa_machine_common_class_init(ObjectClass *oc, const void *data)
     mc->default_nic = "tulip";
 
     nc->raise_nmi = hppa_nmi;
+
+    object_class_property_add(oc, "cpu-mhz", "uint32",
+                              &uint32_type_info,
+                              hppa_machine_get_cpu_mhz,
+                              hppa_machine_set_cpu_mhz, NULL, NULL);
+    object_class_property_set_description(oc, "cpu-mhz",
+        "Rate of the CPU interval timer (CR16) in MHz, reported to the "
+        "firmware (default 250)");
 }
 
 static void HP_B160L_machine_init_class_init(ObjectClass *oc, const void *data)
@@ -1060,6 +1110,7 @@ static const TypeInfo hppa_machine_types[] = {
         .name           = TYPE_HPPA_COMMON_MACHINE,
         .parent         = TYPE_MACHINE,
         .instance_size  = sizeof(HppaMachineState),
+        .instance_init  = hppa_machine_common_instance_init,
         .class_init     = hppa_machine_common_class_init,
         .abstract       = true,
         .interfaces = (const InterfaceInfo[]) {
