@@ -1357,6 +1357,7 @@ M: Richard Henderson <richard.henderson@linaro.org>
 M: Helge Deller <deller@gmx.de>
 S: Maintained
 F: configs/devices/hppa-softmmu/default.mak
+F: hw/audio/harmony.c
 F: hw/char/diva-gsp.c
 F: hw/display/artist.c
 F: hw/hppa/
@@ -1367,6 +1368,7 @@ F: hw/pci-host/astro.c
 F: hw/pci-host/dino.c
 F: hw/scsi/lasi_ncr710.*
 F: hw/scsi/ncr53c710.*
+F: include/hw/audio/harmony.h
 F: include/hw/input/lasips2.h
 F: include/hw/misc/lasi.h
 F: include/hw/net/lasi_82596.h
