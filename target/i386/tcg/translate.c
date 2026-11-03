@@ -212,7 +212,6 @@ typedef struct DisasContext {
 #endif
 
 #ifdef TARGET_X86_64
-#define REX_PREFIX(S)  (((S)->prefix & (PREFIX_REX | PREFIX_REX2 | PREFIX_VEX | PREFIX_EVEX)) != 0)
 #define REX_W(S)       ((S)->vex_w)
 #define REX_R(S)       ((S)->rex_r + 0)
 #define REX_X(S)       ((S)->rex_x + 0)
@@ -220,7 +219,6 @@ typedef struct DisasContext {
 #define EVEX_APX_ND(S) (((S)->evex4 & 0x10) != 0)
 #define EVEX_APX_NF(S) (((S)->evex4 & 0x04) != 0)
 #else
-#define REX_PREFIX(S)  false
 #define REX_W(S)       false
 #define REX_R(S)       0
 #define REX_X(S)       0
@@ -396,11 +394,8 @@ static void gen_update_cc_op(DisasContext *s)
  */
 static inline bool byte_reg_is_xH(DisasContext *s, int reg)
 {
-    /* Any time the REX prefix is present, byte registers are uniform */
-    if (reg < 4 || REX_PREFIX(s)) {
-        return false;
-    }
-    return true;
+    /* REX/REX2/VEX/EVEX prefixes enable uniform byte registers */
+    return reg >= 4 && !(s->prefix & (PREFIX_REX | PREFIX_REX2 | PREFIX_VEX | PREFIX_EVEX));
 }
 
 /* Select the size of an INS/OUTS operation ("z" operand size).  */
