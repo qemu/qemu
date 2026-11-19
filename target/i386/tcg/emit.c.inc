@@ -1606,8 +1606,7 @@ static void gen_CBW(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_CLC(DisasContext *s, X86DecodedInsn *decode)
 {
-    gen_compute_eflags(s);
-    tcg_gen_andi_tl(cpu_cc_src, cpu_cc_src, ~CC_C);
+    prepare_update_cf(decode, s, tcg_constant_tl(0));
 }
 
 static void gen_CLD(DisasContext *s, X86DecodedInsn *decode)
@@ -1629,7 +1628,13 @@ static void gen_CLTS(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_CMC(DisasContext *s, X86DecodedInsn *decode)
 {
-    gen_compute_eflags(s);
+    if (s->cc_op == CC_OP_ADCX || s->cc_op == CC_OP_ADCOX) {
+        tcg_gen_xori_tl(cpu_cc_dst, cpu_cc_dst, 1);
+        return;
+    }
+    if (s->cc_op != CC_OP_EFLAGS && s->cc_op != CC_OP_ADOX) {
+        gen_compute_eflags(s);
+    }
     tcg_gen_xori_tl(cpu_cc_src, cpu_cc_src, CC_C);
 }
 
@@ -4311,8 +4316,7 @@ static void gen_SHRX(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_STC(DisasContext *s, X86DecodedInsn *decode)
 {
-    gen_compute_eflags(s);
-    tcg_gen_ori_tl(cpu_cc_src, cpu_cc_src, CC_C);
+    prepare_update_cf(decode, s, tcg_constant_tl(1));
 }
 
 static void gen_STD(DisasContext *s, X86DecodedInsn *decode)
