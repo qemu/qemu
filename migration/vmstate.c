@@ -66,7 +66,7 @@ vmsd_init_ptr_marker_field(VMStateField *fake, const VMStateField *field)
     assert(field->flags & VMS_ARRAY_OF_POINTER);
 
     /* See vmstate_info_ptr_marker - 1 byte represents ptr status */
-    *fake = (VMStateField) {
+    *fake = (const VMStateField) {
         .name = field->name,
         .version_id = field->version_id,
         /* Marker always exists, no field_exists callback needed */
