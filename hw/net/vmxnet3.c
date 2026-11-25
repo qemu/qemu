@@ -1382,17 +1382,18 @@ static bool vmxnet3_validate_queues(VMXNET3State *s)
 {
     /*
     * txq_num and rxq_num are total number of queues
-    * configured by guest. These numbers must not
-    * exceed corresponding maximal values.
+    * configured by guest. These numbers must be at
+    * least one and not exceed corresponding maximal
+    * values.
     */
 
-    if (s->txq_num > VMXNET3_DEVICE_MAX_TX_QUEUES) {
+    if (!s->txq_num || s->txq_num > VMXNET3_DEVICE_MAX_TX_QUEUES) {
         qemu_log_mask(LOG_GUEST_ERROR, "vmxnet3: Bad TX queues number: %d\n",
                       s->txq_num);
         return false;
     }
 
-    if (s->rxq_num > VMXNET3_DEVICE_MAX_RX_QUEUES) {
+    if (!s->rxq_num || s->rxq_num > VMXNET3_DEVICE_MAX_RX_QUEUES) {
         qemu_log_mask(LOG_GUEST_ERROR, "vmxnet3: Bad RX queues number: %d\n",
                       s->rxq_num);
         return false;
@@ -2405,11 +2406,21 @@ static int vmxnet3_post_load(void *opaque, int version_id)
         vmxnet3_use_msix_vectors(s, VMXNET3_MAX_INTRS);
     }
 
-    if (!vmxnet3_validate_queues(s)) {
-        return -1;
-    }
-    if (!vmxnet3_validate_interrupts(s)) {
-        return -1;
+    if (s->device_active) {
+        if (!vmxnet3_validate_queues(s)) {
+            return -1;
+        }
+        if (!vmxnet3_validate_interrupts(s)) {
+            return -1;
+        }
+    } else {
+        /*
+         * Device inactive: ignore incoming state. If the guest decides to
+         * later make the device active, vmxnet3_activate_device will overwrite
+         */
+        s->txq_num = 0;
+        s->rxq_num = 0;
+        s->event_int_idx = 0;
     }
 
     return 0;
