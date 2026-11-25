@@ -151,6 +151,11 @@ tests += {
    'cflags': cflags + ['-march=rv64gcv_zicbom_zicboz'],
     'qemu_args': ['-cpu', 'rv64,s=off,h=off,zicbom=on,zicboz=on', qemu_args],
   },
+
+  'test-menvcfg-cbie.S': {
+    'cflags': cflags,
+    'qemu_args': ['-cpu', 'max', qemu_args],
+  },
 }
 
 if 'qemu-system-riscv64' in emulators
