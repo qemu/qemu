@@ -1008,11 +1008,11 @@ static void hexagon_cpu_class_init(ObjectClass *c, const void *data)
 }
 
 #ifndef CONFIG_USER_ONLY
-uint32_t hexagon_greg_read(CPUHexagonState *env, uint32_t reg)
+uint32_t hexagon_greg_read(const CPUHexagonState *env, uint32_t reg)
 {
     uint32_t ssr = env->t_sreg[HEX_SREG_SSR];
     int ssr_ce = GET_SSR_FIELD(SSR_CE, ssr);
-    HexagonCPU *cpu = env_archcpu(env);
+    const HexagonCPU *cpu = env_archcpu(env);
 
     if (reg <= HEX_GREG_G3) {
         return env->greg[reg];
@@ -1036,7 +1036,11 @@ uint32_t hexagon_greg_read(CPUHexagonState *env, uint32_t reg)
     case HEX_GREG_GPMUCNT7:
     case HEX_GREG_GPMUCNT8:
     case HEX_GREG_GPMUCNT9:
-        return hexagon_get_pmu_greg(env, reg);
+        /*
+         * Reading a counter walks the other threads' stats, which takes a
+         * non-const env.  The read itself doesn't modify @env.
+         */
+        return hexagon_get_pmu_greg((CPUHexagonState *)env, reg);
     default:
         return env->greg[reg];
     }
