@@ -9903,10 +9903,9 @@ static void nvme_set_smart_warning(Object *obj, Visitor *v, const char *name,
     }
 }
 
-static void nvme_pci_reset(DeviceState *qdev)
+static void nvme_pci_reset_hold(Object *obj, ResetType type)
 {
-    PCIDevice *pci_dev = PCI_DEVICE(qdev);
-    NvmeCtrl *n = NVME(pci_dev);
+    NvmeCtrl *n = NVME(obj);
 
     trace_pci_nvme_pci_reset();
     nvme_ctrl_reset(n, NVME_RESET_FUNCTION);
@@ -10630,6 +10629,7 @@ static void nvme_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
     PCIDeviceClass *pc = PCI_DEVICE_CLASS(oc);
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
 
     pc->realize = nvme_realize;
     pc->config_write = nvme_pci_write_config;
@@ -10642,7 +10642,7 @@ static void nvme_class_init(ObjectClass *oc, const void *data)
     dc->desc = "Non-Volatile Memory Express";
     device_class_set_props(dc, nvme_props);
     dc->vmsd = &nvme_vmstate;
-    device_class_set_legacy_reset(dc, nvme_pci_reset);
+    rc->phases.hold = nvme_pci_reset_hold;
 }
 
 static void nvme_instance_init(Object *obj)
