@@ -51,9 +51,9 @@ static void uefi_vars_sysbus_init(Object *obj)
     uefi_vars_init(obj, &uv->state);
 }
 
-static void uefi_vars_sysbus_reset(DeviceState *dev)
+static void uefi_vars_sysbus_reset_hold(Object *obj, ResetType type)
 {
-    uefi_vars_sysbus_state *uv = UEFI_VARS_SYSBUS(dev);
+    uefi_vars_sysbus_state *uv = UEFI_VARS_SYSBUS(obj);
 
     uefi_vars_hard_reset(&uv->state);
 }
@@ -70,11 +70,12 @@ static void uefi_vars_sysbus_realize(DeviceState *dev, Error **errp)
 static void uefi_vars_sysbus_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = uefi_vars_sysbus_realize;
     dc->vmsd = &vmstate_uefi_vars_sysbus;
     dc->user_creatable = true;
-    device_class_set_legacy_reset(dc, uefi_vars_sysbus_reset);
+    rc->phases.hold = uefi_vars_sysbus_reset_hold;
     device_class_set_props(dc, uefi_vars_sysbus_properties);
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
 }
