@@ -21,6 +21,7 @@
 #include "elf.h"
 #include "hw/core/loader.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/core/boards.h"
 #include "hw/s390x/virtio-ccw.h"
 #include "hw/s390x/vfio-ccw.h"
@@ -938,9 +939,9 @@ void s390_ipl_prepare_cpu(S390CPU *cpu)
     s390_ipl_prepare_qipl(cpu);
 }
 
-static void s390_ipl_reset(DeviceState *dev)
+static void s390_ipl_reset_hold(Object *obj, ResetType type)
 {
-    S390IPLState *ipl = S390_IPL(dev);
+    S390IPLState *ipl = S390_IPL(obj);
 
     if (ipl->reset_type != S390_RESET_REIPL) {
         ipl->iplb_valid = false;
@@ -951,10 +952,11 @@ static void s390_ipl_reset(DeviceState *dev)
 static void s390_ipl_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = s390_ipl_realize;
     device_class_set_props(dc, s390_ipl_properties);
-    device_class_set_legacy_reset(dc, s390_ipl_reset);
+    rc->phases.hold = s390_ipl_reset_hold;
     dc->vmsd = &vmstate_ipl;
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     /* Reason: Loads the ROMs and thus can only be used one time - internally */
