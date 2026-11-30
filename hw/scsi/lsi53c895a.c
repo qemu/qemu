@@ -16,6 +16,7 @@
 #include "qemu/osdep.h"
 
 #include "hw/core/irq.h"
+#include "hw/core/resettable.h"
 #include "hw/pci/pci_device.h"
 #include "hw/scsi/scsi.h"
 #include "lsi_scsi.h"
@@ -2136,9 +2137,9 @@ static const MemoryRegionOps lsi_io_ops = {
     },
 };
 
-static void lsi_scsi_reset(DeviceState *dev)
+static void lsi_scsi_reset_hold(Object *obj, ResetType type)
 {
-    LSIState *s = LSI53C895A(dev);
+    LSIState *s = LSI53C895A(obj);
 
     lsi_soft_reset(s);
 }
@@ -2325,6 +2326,7 @@ static void lsi_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = lsi_scsi_realize;
     k->exit = lsi_scsi_exit;
@@ -2332,7 +2334,7 @@ static void lsi_class_init(ObjectClass *klass, const void *data)
     k->device_id = PCI_DEVICE_ID_LSI_53C895A;
     k->class_id = PCI_CLASS_STORAGE_SCSI;
     k->subsystem_id = 0x1000;
-    device_class_set_legacy_reset(dc, lsi_scsi_reset);
+    rc->phases.hold = lsi_scsi_reset_hold;
     dc->vmsd = &vmstate_lsi_scsi;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
 }
