@@ -131,9 +131,9 @@ static void piix_write_config(PCIDevice *dev, uint32_t address, uint32_t val,
     }
 }
 
-static void piix_reset(DeviceState *dev)
+static void piix_reset_hold(Object *obj, ResetType type)
 {
-    PIIXState *d = PIIX_PCI_DEVICE(dev);
+    PIIXState *d = PIIX_PCI_DEVICE(obj);
     uint8_t *pci_conf = d->dev.config;
 
     pci_conf[0x04] = 0x07; /* master, memory and I/O */
@@ -422,10 +422,11 @@ static void pci_piix_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
     AcpiDevAmlIfClass *adevc = ACPI_DEV_AML_IF_CLASS(klass);
 
     k->config_write = piix_write_config;
-    device_class_set_legacy_reset(dc, piix_reset);
+    rc->phases.hold = piix_reset_hold;
     dc->desc        = "ISA bridge";
     dc->hotpluggable   = false;
     k->vendor_id    = PCI_VENDOR_ID_INTEL;
