@@ -27,6 +27,7 @@
 #include "qapi/error.h"
 #include "qom/object.h"
 #include "system/memory.h"
+#include "hw/core/resettable.h"
 #include "hw/core/sysbus.h"
 #include "hw/block/fdc.h"
 #include "migration/vmstate.h"
@@ -83,9 +84,9 @@ static const MemoryRegionOps fdctrl_mem_strict_ops = {
     },
 };
 
-static void fdctrl_external_reset_sysbus(DeviceState *d)
+static void fdctrl_external_reset_sysbus_hold(Object *obj, ResetType type)
 {
-    FDCtrlSysBus *sys = SYSBUS_FDC(d);
+    FDCtrlSysBus *sys = SYSBUS_FDC(obj);
     FDCtrl *s = &sys->state;
 
     fdctrl_reset(s, 0);
@@ -179,9 +180,10 @@ static const VMStateDescription vmstate_sysbus_fdc = {
 static void sysbus_fdc_common_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = sysbus_fdc_realize;
-    device_class_set_legacy_reset(dc, fdctrl_external_reset_sysbus);
+    rc->phases.hold = fdctrl_external_reset_sysbus_hold;
     dc->vmsd = &vmstate_sysbus_fdc;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
 }
