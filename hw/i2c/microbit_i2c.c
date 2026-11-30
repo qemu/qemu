@@ -92,9 +92,9 @@ static const VMStateDescription microbit_i2c_vmstate = {
     },
 };
 
-static void microbit_i2c_reset(DeviceState *dev)
+static void microbit_i2c_reset_hold(Object *obj, ResetType type)
 {
-    MicrobitI2CState *s = MICROBIT_I2C(dev);
+    MicrobitI2CState *s = MICROBIT_I2C(obj);
 
     memset(s->regs, 0, sizeof(s->regs));
     s->read_idx = 0;
@@ -113,9 +113,10 @@ static void microbit_i2c_realize(DeviceState *dev, Error **errp)
 static void microbit_i2c_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->vmsd = &microbit_i2c_vmstate;
-    device_class_set_legacy_reset(dc, microbit_i2c_reset);
+    rc->phases.hold = microbit_i2c_reset_hold;
     dc->realize = microbit_i2c_realize;
     dc->desc = "Microbit I2C controller";
 }
