@@ -25,6 +25,7 @@
 #include "hw/s390x/s390-ccw.h"
 #include "hw/s390x/vfio-ccw.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/s390x/ccw-device.h"
 #include "system/address-spaces.h"
 #include "qemu/error-report.h"
@@ -237,9 +238,9 @@ again:
     }
 }
 
-static void vfio_ccw_reset(DeviceState *dev)
+static void vfio_ccw_reset_hold(Object *obj, ResetType type)
 {
-    VFIOCCWDevice *vcdev = VFIO_CCW(dev);
+    VFIOCCWDevice *vcdev = VFIO_CCW(obj);
 
     ioctl(vcdev->vdev.fd, VFIO_DEVICE_RESET);
 }
@@ -688,6 +689,7 @@ static void vfio_ccw_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     S390CCWDeviceClass *cdc = S390_CCW_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     device_class_set_props(dc, vfio_ccw_properties);
     object_class_property_add_str(klass, "fd", NULL, vfio_ccw_set_fd);
@@ -696,7 +698,7 @@ static void vfio_ccw_class_init(ObjectClass *klass, const void *data)
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     dc->realize = vfio_ccw_realize;
     dc->unrealize = vfio_ccw_unrealize;
-    device_class_set_legacy_reset(dc, vfio_ccw_reset);
+    rc->phases.hold = vfio_ccw_reset_hold;
 
     cdc->handle_request = vfio_ccw_handle_request;
     cdc->handle_halt = vfio_ccw_handle_halt;
