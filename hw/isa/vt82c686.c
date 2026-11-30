@@ -174,9 +174,9 @@ static void pm_tmr_timer(ACPIREGS *ar)
     pm_update_sci(s);
 }
 
-static void via_pm_reset(DeviceState *d)
+static void via_pm_reset_hold(Object *obj, ResetType type)
 {
-    ViaPMState *s = VIA_PM(d);
+    ViaPMState *s = VIA_PM(obj);
 
     memset(s->dev.config + PCI_CONFIG_HEADER_SIZE, 0,
            PCI_CONFIG_SPACE_SIZE - PCI_CONFIG_HEADER_SIZE);
@@ -224,6 +224,7 @@ static void via_pm_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
     const ViaPMInitInfo *info = data;
 
     k->realize = via_pm_realize;
@@ -232,7 +233,7 @@ static void via_pm_class_init(ObjectClass *klass, const void *data)
     k->device_id = info->device_id;
     k->class_id = PCI_CLASS_BRIDGE_OTHER;
     k->revision = 0x40;
-    device_class_set_legacy_reset(dc, via_pm_reset);
+    rc->phases.hold = via_pm_reset_hold;
     /* Reason: part of VIA south bridge, does not exist stand alone */
     dc->user_creatable = false;
     dc->vmsd = &vmstate_acpi;
@@ -419,9 +420,9 @@ static const MemoryRegionOps vt82c686b_superio_cfg_ops = {
     },
 };
 
-static void vt82c686b_superio_reset(DeviceState *dev)
+static void vt82c686b_superio_reset_hold(Object *obj, ResetType type)
 {
-    ViaSuperIOState *s = VIA_SUPERIO(dev);
+    ViaSuperIOState *s = VIA_SUPERIO(obj);
 
     memset(s->regs, 0, sizeof(s->regs));
     /* Device ID */
@@ -458,10 +459,10 @@ static void vt82c686b_superio_init(Object *obj)
 
 static void vt82c686b_superio_class_init(ObjectClass *klass, const void *data)
 {
-    DeviceClass *dc = DEVICE_CLASS(klass);
     ISASuperIOClass *sc = ISA_SUPERIO_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, vt82c686b_superio_reset);
+    rc->phases.hold = vt82c686b_superio_reset_hold;
     sc->serial.count = 2;
     sc->parallel.count = 1;
     sc->ide.count = 0; /* emulated by via-ide */
@@ -535,9 +536,9 @@ static const MemoryRegionOps vt8231_superio_cfg_ops = {
     },
 };
 
-static void vt8231_superio_reset(DeviceState *dev)
+static void vt8231_superio_reset_hold(Object *obj, ResetType type)
 {
-    ViaSuperIOState *s = VIA_SUPERIO(dev);
+    ViaSuperIOState *s = VIA_SUPERIO(obj);
 
     memset(s->regs, 0, sizeof(s->regs));
     /* Device ID */
@@ -567,10 +568,10 @@ static void vt8231_superio_init(Object *obj)
 
 static void vt8231_superio_class_init(ObjectClass *klass, const void *data)
 {
-    DeviceClass *dc = DEVICE_CLASS(klass);
     ISASuperIOClass *sc = ISA_SUPERIO_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, vt8231_superio_reset);
+    rc->phases.hold = vt8231_superio_reset_hold;
     sc->serial.count = 1;
     sc->parallel.count = 1;
     sc->ide.count = 0; /* emulated by via-ide */
@@ -805,9 +806,9 @@ static void vt82c686b_write_config(PCIDevice *d, uint32_t addr,
     }
 }
 
-static void vt82c686b_isa_reset(DeviceState *dev)
+static void vt82c686b_isa_reset_hold(Object *obj, ResetType type)
 {
-    ViaISAState *s = VIA_ISA(dev);
+    ViaISAState *s = VIA_ISA(obj);
     uint8_t *pci_conf = s->dev.config;
 
     pci_set_long(pci_conf + PCI_CAPABILITY_LIST, 0x000000c0);
@@ -837,6 +838,7 @@ static void vt82c686b_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = via_isa_realize;
     k->config_write = vt82c686b_write_config;
@@ -844,7 +846,7 @@ static void vt82c686b_class_init(ObjectClass *klass, const void *data)
     k->device_id = PCI_DEVICE_ID_VIA_82C686B_ISA;
     k->class_id = PCI_CLASS_BRIDGE_ISA;
     k->revision = 0x40;
-    device_class_set_legacy_reset(dc, vt82c686b_isa_reset);
+    rc->phases.hold = vt82c686b_isa_reset_hold;
     dc->desc = "ISA bridge";
     dc->vmsd = &vmstate_via;
     /* Reason: part of VIA VT82C686 southbridge, needs to be wired up */
@@ -874,9 +876,9 @@ static void vt8231_write_config(PCIDevice *d, uint32_t addr,
     }
 }
 
-static void vt8231_isa_reset(DeviceState *dev)
+static void vt8231_isa_reset_hold(Object *obj, ResetType type)
 {
-    ViaISAState *s = VIA_ISA(dev);
+    ViaISAState *s = VIA_ISA(obj);
     uint8_t *pci_conf = s->dev.config;
 
     pci_set_long(pci_conf + PCI_CAPABILITY_LIST, 0x000000c0);
@@ -902,6 +904,7 @@ static void vt8231_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = via_isa_realize;
     k->config_write = vt8231_write_config;
@@ -909,7 +912,7 @@ static void vt8231_class_init(ObjectClass *klass, const void *data)
     k->device_id = PCI_DEVICE_ID_VIA_8231_ISA;
     k->class_id = PCI_CLASS_BRIDGE_ISA;
     k->revision = 0x10;
-    device_class_set_legacy_reset(dc, vt8231_isa_reset);
+    rc->phases.hold = vt8231_isa_reset_hold;
     dc->desc = "ISA bridge";
     dc->vmsd = &vmstate_via;
     /* Reason: part of VIA VT8231 southbridge, needs to be wired up */
