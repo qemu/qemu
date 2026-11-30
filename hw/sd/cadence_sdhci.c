@@ -56,14 +56,17 @@ static void cadence_sdhci_instance_init(Object *obj)
                             &s->sdhci, TYPE_SYSBUS_SDHCI);
 }
 
-static void cadence_sdhci_reset(DeviceState *dev)
+static void cadence_sdhci_do_reset(CadenceSDHCIState *s)
 {
-    CadenceSDHCIState *s = CADENCE_SDHCI(dev);
-
     memset(s->regs, 0, CADENCE_SDHCI_REG_SIZE);
     s->regs[TO_REG(CADENCE_SDHCI_HRS00)] = CADENCE_SDHCI_HRS00_POR_VAL;
 
     device_cold_reset(DEVICE(&s->sdhci));
+}
+
+static void cadence_sdhci_reset_hold(Object *obj, ResetType type)
+{
+    cadence_sdhci_do_reset(CADENCE_SDHCI(obj));
 }
 
 static uint64_t cadence_sdhci_read(void *opaque, hwaddr addr, unsigned int size)
@@ -89,7 +92,7 @@ static void cadence_sdhci_write(void *opaque, hwaddr addr, uint64_t val,
          * clears to zero, so essentially this register remains unchanged.
          */
         if (val32 & CADENCE_SDHCI_HRS00_SWR) {
-            cadence_sdhci_reset(DEVICE(s));
+            cadence_sdhci_do_reset(s);
         }
 
         break;
@@ -168,10 +171,11 @@ static const VMStateDescription vmstate_cadence_sdhci = {
 static void cadence_sdhci_class_init(ObjectClass *classp, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(classp);
+    ResettableClass *rc = RESETTABLE_CLASS(classp);
 
     dc->desc = "Cadence SD/SDIO/eMMC Host Controller (SD4HC)";
     dc->realize = cadence_sdhci_realize;
-    device_class_set_legacy_reset(dc, cadence_sdhci_reset);
+    rc->phases.hold = cadence_sdhci_reset_hold;
     dc->vmsd = &vmstate_cadence_sdhci;
 }
 
