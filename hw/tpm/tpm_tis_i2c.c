@@ -513,9 +513,9 @@ static void tpm_tis_i2c_realizefn(DeviceState *dev, Error **errp)
     }
 }
 
-static void tpm_tis_i2c_reset(DeviceState *dev)
+static void tpm_tis_i2c_reset_hold(Object *obj, ResetType type)
 {
-    TPMStateI2C *i2cst = TPM_TIS_I2C(dev);
+    TPMStateI2C *i2cst = TPM_TIS_I2C(obj);
     TPMState *s = &i2cst->state;
 
     tpm_tis_i2c_clear_data(i2cst);
@@ -523,7 +523,7 @@ static void tpm_tis_i2c_reset(DeviceState *dev)
     i2cst->csum_enable = 0;
     i2cst->loc_sel = 0x00;
 
-    return tpm_tis_reset(s, false);
+    tpm_tis_reset(s, false);
 }
 
 static void tpm_tis_i2c_class_init(ObjectClass *klass, const void *data)
@@ -531,9 +531,10 @@ static void tpm_tis_i2c_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
     I2CSlaveClass *k = I2C_SLAVE_CLASS(klass);
     TPMIfClass *tc = TPM_IF_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = tpm_tis_i2c_realizefn;
-    device_class_set_legacy_reset(dc, tpm_tis_i2c_reset);
+    rc->phases.hold = tpm_tis_i2c_reset_hold;
     dc->vmsd = &vmstate_tpm_tis_i2c;
     device_class_set_props(dc, tpm_tis_i2c_properties);
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
