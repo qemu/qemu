@@ -60,9 +60,9 @@ static const struct MemoryRegionOps fsi_slave_ops = {
     .endianness = DEVICE_BIG_ENDIAN,
 };
 
-static void fsi_slave_reset(DeviceState *dev)
+static void fsi_slave_reset_hold(Object *obj, ResetType type)
 {
-    FSISlaveState *s = FSI_SLAVE(dev);
+    FSISlaveState *s = FSI_SLAVE(obj);
 
     /* Initialize registers */
     memset(s->regs, 0, sizeof(s->regs));
@@ -79,10 +79,11 @@ static void fsi_slave_init(Object *o)
 static void fsi_slave_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->bus_type = TYPE_FSI_BUS;
     dc->desc = "FSI Slave";
-    device_class_set_legacy_reset(dc, fsi_slave_reset);
+    rc->phases.hold = fsi_slave_reset_hold;
 }
 
 static const TypeInfo fsi_slave_info = {
