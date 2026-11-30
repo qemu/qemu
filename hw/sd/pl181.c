@@ -463,9 +463,9 @@ static void pl181_set_inserted(DeviceState *dev, bool level)
     qemu_set_irq(s->card_inserted, level);
 }
 
-static void pl181_reset(DeviceState *d)
+static void pl181_reset_hold(Object *obj, ResetType type)
 {
-    PL181State *s = PL181(d);
+    PL181State *s = PL181(obj);
 
     s->power = 0;
     s->cmdarg = 0;
@@ -510,9 +510,10 @@ static void pl181_init(Object *obj)
 static void pl181_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *k = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->vmsd = &vmstate_pl181;
-    device_class_set_legacy_reset(k, pl181_reset);
+    rc->phases.hold = pl181_reset_hold;
     /* Reason: output IRQs should be wired up */
     k->user_creatable = false;
 }
