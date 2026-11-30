@@ -28,6 +28,7 @@
 #include "target/s390x/kvm/kvm_s390x.h"
 #include "migration/vmstate.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/s390x/ap-bridge.h"
 #include "system/address-spaces.h"
 #include "qom/object.h"
@@ -287,10 +288,10 @@ static const Property vfio_ap_properties[] = {
                      TYPE_IOMMUFD_BACKEND, IOMMUFDBackend *),
 };
 
-static void vfio_ap_reset(DeviceState *dev)
+static void vfio_ap_reset_hold(Object *obj, ResetType type)
 {
     int ret;
-    VFIOAPDevice *vapdev = VFIO_AP_DEVICE(dev);
+    VFIOAPDevice *vapdev = VFIO_AP_DEVICE(obj);
 
     ret = ioctl(vapdev->vdev.fd, VFIO_DEVICE_RESET);
     if (ret) {
@@ -330,6 +331,7 @@ static void vfio_ap_set_fd(Object *obj, const char *str, Error **errp)
 static void vfio_ap_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     device_class_set_props(dc, vfio_ap_properties);
     object_class_property_add_str(klass, "fd", NULL, vfio_ap_set_fd);
@@ -339,7 +341,7 @@ static void vfio_ap_class_init(ObjectClass *klass, const void *data)
     dc->realize = vfio_ap_realize;
     dc->unrealize = vfio_ap_unrealize;
     dc->hotpluggable = true;
-    device_class_set_legacy_reset(dc, vfio_ap_reset);
+    rc->phases.hold = vfio_ap_reset_hold;
     dc->bus_type = TYPE_AP_BUS;
 
     object_class_property_set_description(klass, /* 3.1 */
