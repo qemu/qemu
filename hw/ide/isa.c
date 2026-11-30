@@ -47,9 +47,9 @@ struct ISAIDEState {
     uint32_t  irqnum;
 };
 
-static void isa_ide_reset(DeviceState *d)
+static void isa_ide_reset_hold(Object *obj, ResetType type)
 {
-    ISAIDEState *s = ISA_IDE(d);
+    ISAIDEState *s = ISA_IDE(obj);
 
     ide_bus_reset(&s->bus, IDE_RESET_HARDWARE);
 }
@@ -113,7 +113,7 @@ static void isa_ide_class_initfn(ObjectClass *klass, const void *data)
 
     dc->realize = isa_ide_realizefn;
     dc->fw_name = "ide";
-    device_class_set_legacy_reset(dc, isa_ide_reset);
+    RESETTABLE_CLASS(klass)->phases.hold = isa_ide_reset_hold;
     device_class_set_props(dc, isa_ide_properties);
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
 }
