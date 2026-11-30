@@ -23,6 +23,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/core/resettable.h"
 #include "hw/core/sysbus.h"
 #include "migration/vmstate.h"
 #include "qemu/module.h"
@@ -55,9 +56,9 @@ struct CSState {
 #define CS_VER 0xa0
 #define CS_CDC_VER 0x8a
 
-static void cs_reset(DeviceState *d)
+static void cs_reset_hold(Object *obj, ResetType type)
 {
-    CSState *s = CS4231(d);
+    CSState *s = CS4231(obj);
 
     memset(s->regs, 0, CS_REGS * 4);
     memset(s->dregs, 0, CS_DREGS);
@@ -121,7 +122,7 @@ static void cs_mem_write(void *opaque, hwaddr addr,
         break;
     case 4:
         if (val & 1) {
-            cs_reset(DEVICE(s));
+            cs_reset_hold(OBJECT(s), RESET_TYPE_COLD);
         }
         val &= 0x7f;
         s->regs[saddr] = val;
@@ -163,8 +164,9 @@ static void cs4231_init(Object *obj)
 static void cs4231_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, cs_reset);
+    rc->phases.hold = cs_reset_hold;
     dc->vmsd = &vmstate_cs4231;
 }
 
