@@ -23,6 +23,7 @@
 #include "hw/core/boards.h"
 #include "hw/pci/pci_bus.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/pci/pci_bridge.h"
 #include "hw/pci/msi.h"
 #include "exec/cpu-common.h"
@@ -1523,9 +1524,9 @@ static void s390_pci_clear_pending_sei(S390pciState *s)
     }
 }
 
-static void s390_pcihost_reset(DeviceState *dev)
+static void s390_pcihost_reset_hold(Object *obj, ResetType type)
 {
-    S390pciState *s = S390_PCI_HOST_BRIDGE(dev);
+    S390pciState *s = S390_PCI_HOST_BRIDGE(obj);
     PCIBus *bus = s->parent_obj.bus;
     S390PCIBusDevice *pbdev, *next;
 
@@ -1663,8 +1664,9 @@ static void s390_pcihost_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     HotplugHandlerClass *hc = HOTPLUG_HANDLER_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, s390_pcihost_reset);
+    rc->phases.hold = s390_pcihost_reset_hold;
     dc->realize = s390_pcihost_realize;
     dc->unrealize = s390_pcihost_unrealize;
     hc->pre_plug = s390_pcihost_pre_plug;
