@@ -22,6 +22,7 @@
 #include "qemu/audio.h"
 #include "hw/pci/pci_device.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "migration/vmstate.h"
 #include "qemu/module.h"
 #include "system/dma.h"
@@ -1254,9 +1255,9 @@ static const MemoryRegionOps ac97_io_nabm_ops = {
     .endianness = DEVICE_LITTLE_ENDIAN,
 };
 
-static void ac97_on_reset(DeviceState *dev)
+static void ac97_reset_hold(Object *obj, ResetType type)
 {
-    AC97LinkState *s = AC97(dev);
+    AC97LinkState *s = AC97(obj);
 
     reset_bm_regs(s, &s->bm_regs[0]);
     reset_bm_regs(s, &s->bm_regs[1]);
@@ -1294,7 +1295,7 @@ static void ac97_realize(PCIDevice *dev, Error **errp)
     pci_register_bar(&s->dev, 0, PCI_BASE_ADDRESS_SPACE_IO, &s->io_nam);
     pci_register_bar(&s->dev, 1, PCI_BASE_ADDRESS_SPACE_IO, &s->io_nabm);
 
-    ac97_on_reset(DEVICE(s));
+    ac97_reset_hold(OBJECT(s), RESET_TYPE_COLD);
 }
 
 static void ac97_exit(PCIDevice *dev)
@@ -1314,6 +1315,7 @@ static void ac97_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = ac97_realize;
     k->exit = ac97_exit;
@@ -1325,7 +1327,7 @@ static void ac97_class_init(ObjectClass *klass, const void *data)
     dc->desc = "Intel 82801AA AC97 Audio";
     dc->vmsd = &vmstate_ac97;
     device_class_set_props(dc, ac97_properties);
-    device_class_set_legacy_reset(dc, ac97_on_reset);
+    rc->phases.hold = ac97_reset_hold;
 }
 
 static const TypeInfo ac97_info = {
