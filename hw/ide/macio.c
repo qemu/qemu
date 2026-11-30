@@ -364,9 +364,9 @@ static const VMStateDescription vmstate_pmac = {
     }
 };
 
-static void macio_ide_reset(DeviceState *dev)
+static void macio_ide_reset_hold(Object *obj, ResetType type)
 {
-    MACIOIDEState *d = MACIO_IDE(dev);
+    MACIOIDEState *d = MACIO_IDE(obj);
 
     ide_bus_reset(&d->bus, IDE_RESET_HARDWARE);
 }
@@ -468,7 +468,7 @@ static void macio_ide_class_init(ObjectClass *oc, const void *data)
     DeviceClass *dc = DEVICE_CLASS(oc);
 
     dc->realize = macio_ide_realizefn;
-    device_class_set_legacy_reset(dc, macio_ide_reset);
+    RESETTABLE_CLASS(oc)->phases.hold = macio_ide_reset_hold;
     device_class_set_props(dc, macio_ide_properties);
     dc->vmsd = &vmstate_pmac;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
