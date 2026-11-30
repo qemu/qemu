@@ -682,9 +682,9 @@ static void i8042_mmio_set_mouse_irq(void *opaque, int n, int level)
     kbd_update_aux_irq(ks, level);
 }
 
-static void i8042_mmio_reset(DeviceState *dev)
+static void i8042_mmio_reset_hold(Object *obj, ResetType type)
 {
-    MMIOKBDState *s = I8042_MMIO(dev);
+    MMIOKBDState *s = I8042_MMIO(obj);
     KBDState *ks = &s->kbd;
 
     kbd_reset(ks);
@@ -753,9 +753,10 @@ static const VMStateDescription vmstate_kbd_mmio = {
 static void i8042_mmio_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = i8042_mmio_realize;
-    device_class_set_legacy_reset(dc, i8042_mmio_reset);
+    rc->phases.hold = i8042_mmio_reset_hold;
     dc->vmsd = &vmstate_kbd_mmio;
     device_class_set_props(dc, i8042_mmio_properties);
     set_bit(DEVICE_CATEGORY_INPUT, dc->categories);
@@ -824,9 +825,9 @@ static void i8042_set_mouse_irq(void *opaque, int n, int level)
 }
 
 
-static void i8042_reset(DeviceState *dev)
+static void i8042_reset_hold(Object *obj, ResetType type)
 {
-    ISAKBDState *s = I8042(dev);
+    ISAKBDState *s = I8042(obj);
     KBDState *ks = &s->kbd;
 
     kbd_reset(ks);
@@ -944,9 +945,10 @@ static void i8042_class_initfn(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     AcpiDevAmlIfClass *adevc = ACPI_DEV_AML_IF_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     device_class_set_props(dc, i8042_properties);
-    device_class_set_legacy_reset(dc, i8042_reset);
+    rc->phases.hold = i8042_reset_hold;
     dc->realize = i8042_realizefn;
     dc->vmsd = &vmstate_kbd_isa;
     adevc->build_dev_aml = i8042_build_aml;
