@@ -26,6 +26,7 @@
 #include "target/ppc/cpu.h"
 #include "hw/ppc/ppc4xx.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "qapi/error.h"
 
 /*****************************************************************************/
@@ -49,9 +50,9 @@ enum {
     MAL0_RCBS1    = 0x1E1,
 };
 
-static void ppc4xx_mal_reset(DeviceState *dev)
+static void ppc4xx_mal_reset_hold(Object *obj, ResetType type)
 {
-    Ppc4xxMalState *mal = PPC4xx_MAL(dev);
+    Ppc4xxMalState *mal = PPC4xx_MAL(obj);
 
     mal->cfg = 0x0007C000;
     mal->esr = 0x00000000;
@@ -127,7 +128,7 @@ static void dcr_write_mal(void *opaque, int dcrn, uint32_t val)
     switch (dcrn) {
     case MAL0_CFG:
         if (val & 0x80000000) {
-            ppc4xx_mal_reset(DEVICE(mal));
+            ppc4xx_mal_reset_hold(OBJECT(mal), RESET_TYPE_COLD);
         }
         mal->cfg = val & 0x00FFC087;
         break;
@@ -240,8 +241,10 @@ static void ppc4xx_mal_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
 
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
+
     dc->realize = ppc4xx_mal_realize;
-    device_class_set_legacy_reset(dc, ppc4xx_mal_reset);
+    rc->phases.hold = ppc4xx_mal_reset_hold;
     /* Reason: only works as function of a ppc4xx SoC */
     dc->user_creatable = false;
     device_class_set_props(dc, ppc4xx_mal_properties);
@@ -304,9 +307,9 @@ static void dcr_write_plb(void *opaque, int dcrn, uint32_t val)
     }
 }
 
-static void ppc405_plb_reset(DeviceState *dev)
+static void ppc405_plb_reset_hold(Object *obj, ResetType type)
 {
-    Ppc4xxPlbState *plb = PPC4xx_PLB(dev);
+    Ppc4xxPlbState *plb = PPC4xx_PLB(obj);
 
     plb->acr = 0x00000000;
     plb->bear = 0x00000000;
@@ -330,8 +333,10 @@ static void ppc405_plb_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
 
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
+
     dc->realize = ppc405_plb_realize;
-    device_class_set_legacy_reset(dc, ppc405_plb_reset);
+    rc->phases.hold = ppc405_plb_reset_hold;
     /* Reason: only works as function of a ppc4xx SoC */
     dc->user_creatable = false;
 }
@@ -486,9 +491,9 @@ static void dcr_write_ebc(void *opaque, int dcrn, uint32_t val)
     }
 }
 
-static void ppc405_ebc_reset(DeviceState *dev)
+static void ppc405_ebc_reset_hold(Object *obj, ResetType type)
 {
-    Ppc4xxEbcState *ebc = PPC4xx_EBC(dev);
+    Ppc4xxEbcState *ebc = PPC4xx_EBC(obj);
     int i;
 
     ebc->addr = 0x00000000;
@@ -516,8 +521,10 @@ static void ppc405_ebc_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
 
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
+
     dc->realize = ppc405_ebc_realize;
-    device_class_set_legacy_reset(dc, ppc405_ebc_reset);
+    rc->phases.hold = ppc405_ebc_reset_hold;
     /* Reason: only works as function of a ppc4xx SoC */
     dc->user_creatable = false;
 }
