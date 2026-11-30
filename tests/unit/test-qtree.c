@@ -39,19 +39,15 @@ static gint my_search(gconstpointer a, gconstpointer b)
 
 static gpointer destroyed_key;
 static gpointer destroyed_value;
-static guint destroyed_key_count;
-static guint destroyed_value_count;
 
 static void my_key_destroy(gpointer key)
 {
     destroyed_key = key;
-    destroyed_key_count++;
 }
 
 static void my_value_destroy(gpointer value)
 {
     destroyed_value = value;
-    destroyed_value_count++;
 }
 
 static gint my_traverse(gpointer key, gpointer value, gpointer data)
