@@ -29,6 +29,7 @@
 #include "hw/audio/model.h"
 #include "qemu/audio.h"
 #include "hw/pci/pci_device.h"
+#include "hw/core/resettable.h"
 #include "migration/vmstate.h"
 #include "qemu/cutils.h"
 #include "qemu/module.h"
@@ -821,9 +822,9 @@ static const VMStateDescription vmstate_es1370 = {
     }
 };
 
-static void es1370_on_reset(DeviceState *dev)
+static void es1370_reset_hold(Object *obj, ResetType type)
 {
-    ES1370State *s = ES1370(dev);
+    ES1370State *s = ES1370(obj);
 
     es1370_reset (s);
 }
@@ -875,6 +876,7 @@ static void es1370_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS (klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS (klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = es1370_realize;
     k->exit = es1370_exit;
@@ -886,7 +888,7 @@ static void es1370_class_init(ObjectClass *klass, const void *data)
     set_bit(DEVICE_CATEGORY_SOUND, dc->categories);
     dc->desc = "ENSONIQ AudioPCI ES1370";
     dc->vmsd = &vmstate_es1370;
-    device_class_set_legacy_reset(dc, es1370_on_reset);
+    rc->phases.hold = es1370_reset_hold;
     device_class_set_props(dc, es1370_properties);
 }
 
