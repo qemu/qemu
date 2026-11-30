@@ -20,6 +20,7 @@
 #include "qemu/osdep.h"
 #include "hw/pci/pci.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "intel-hda.h"
 #include "migration/vmstate.h"
 #include "qemu/host-utils.h"
@@ -726,9 +727,9 @@ static int hda_audio_post_load(void *opaque, int version)
     return 0;
 }
 
-static void hda_audio_reset(DeviceState *dev)
+static void hda_audio_reset_hold(Object *obj, ResetType type)
 {
-    HDAAudioState *a = HDA_AUDIO(dev);
+    HDAAudioState *a = HDA_AUDIO(obj);
     HDAAudioStream *st;
     int i;
 
@@ -842,12 +843,13 @@ static void hda_audio_base_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     HDACodecDeviceClass *k = HDA_CODEC_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->exit = hda_audio_exit;
     k->command = hda_audio_command;
     k->stream = hda_audio_stream;
     set_bit(DEVICE_CATEGORY_SOUND, dc->categories);
-    device_class_set_legacy_reset(dc, hda_audio_reset);
+    rc->phases.hold = hda_audio_reset_hold;
     dc->vmsd = &vmstate_hda_audio;
     device_class_set_props(dc, hda_audio_properties);
 }
