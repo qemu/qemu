@@ -21,6 +21,7 @@
 #include "qemu/osdep.h"
 #include "hw/pci/pci.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "system/dma.h"
 #include "system/block-backend.h"
 #include "system/rtc.h"
@@ -2274,9 +2275,9 @@ static void megasas_soft_reset(MegasasState *s)
     s->boot_event = s->event_count;
 }
 
-static void megasas_scsi_reset(DeviceState *dev)
+static void megasas_scsi_reset_hold(Object *obj, ResetType type)
 {
-    MegasasState *s = MEGASAS(dev);
+    MegasasState *s = MEGASAS(obj);
 
     megasas_soft_reset(s);
 }
@@ -2535,6 +2536,7 @@ static void megasas_class_init(ObjectClass *oc, const void *data)
     DeviceClass *dc = DEVICE_CLASS(oc);
     PCIDeviceClass *pc = PCI_DEVICE_CLASS(oc);
     MegasasBaseClass *e = MEGASAS_CLASS(oc);
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
     const MegasasInfo *info = data;
 
     pc->realize = megasas_scsi_realize;
@@ -2550,7 +2552,7 @@ static void megasas_class_init(ObjectClass *oc, const void *data)
     e->product_name = info->product_name;
     e->product_version = info->product_version;
     device_class_set_props_n(dc, info->props, info->props_count);
-    device_class_set_legacy_reset(dc, megasas_scsi_reset);
+    rc->phases.hold = megasas_scsi_reset_hold;
     dc->vmsd = info->vmsd;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
     dc->desc = info->desc;
