@@ -2706,9 +2706,8 @@ static void xhci_port_reset(XHCIPort *port, bool warm_reset)
     xhci_port_notify(port, PORTSC_PRC);
 }
 
-static void xhci_reset(DeviceState *dev)
+static void xhci_reset(XHCIState *xhci)
 {
-    XHCIState *xhci = XHCI(dev);
     int i;
 
     trace_usb_xhci_reset();
@@ -2995,7 +2994,7 @@ static void xhci_oper_write(void *ptr, hwaddr reg,
         xhci->usbcmd = val & 0xc0f;
         xhci_mfwrap_update(xhci);
         if (val & USBCMD_HCRST) {
-            xhci_reset(DEVICE(xhci));
+            xhci_reset(xhci);
         }
         xhci_intr_update(xhci, 0);
         break;
@@ -3694,13 +3693,19 @@ static const Property xhci_properties[] = {
                      DeviceState *),
 };
 
+static void xhci_reset_hold(Object *obj, ResetType type)
+{
+    xhci_reset(XHCI(obj));
+}
+
 static void xhci_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = usb_xhci_realize;
     dc->unrealize = usb_xhci_unrealize;
-    device_class_set_legacy_reset(dc, xhci_reset);
+    rc->phases.hold = xhci_reset_hold;
     device_class_set_props(dc, xhci_properties);
     dc->user_creatable = false;
 }
