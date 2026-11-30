@@ -51,9 +51,9 @@ struct MMIOIDEState {
     MemoryRegion iomem1, iomem2;
 };
 
-static void mmio_ide_reset(DeviceState *dev)
+static void mmio_ide_reset_hold(Object *obj, ResetType type)
 {
-    MMIOIDEState *s = MMIO_IDE(dev);
+    MMIOIDEState *s = MMIO_IDE(obj);
 
     ide_bus_reset(&s->bus, IDE_RESET_HARDWARE);
 }
@@ -150,7 +150,7 @@ static void mmio_ide_class_init(ObjectClass *oc, const void *data)
     DeviceClass *dc = DEVICE_CLASS(oc);
 
     dc->realize = mmio_ide_realizefn;
-    device_class_set_legacy_reset(dc, mmio_ide_reset);
+    RESETTABLE_CLASS(oc)->phases.hold = mmio_ide_reset_hold;
     device_class_set_props(dc, mmio_ide_properties);
     dc->vmsd = &vmstate_ide_mmio;
 }
