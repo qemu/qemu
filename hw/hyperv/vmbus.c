@@ -2318,10 +2318,10 @@ error_out:
     error_propagate(errp, err);
 }
 
-static void vmbus_dev_reset(DeviceState *dev)
+static void vmbus_dev_reset_hold(Object *obj, ResetType type)
 {
     uint16_t i;
-    VMBusDevice *vdev = VMBUS_DEVICE(dev);
+    VMBusDevice *vdev = VMBUS_DEVICE(obj);
     VMBusDeviceClass *vdc = VMBUS_DEVICE_GET_CLASS(vdev);
 
     if (vdev->channels) {
@@ -2387,7 +2387,7 @@ static void vmbus_dev_class_init(ObjectClass *klass, const void *data)
     kdev->bus_type = TYPE_VMBUS;
     kdev->realize = vmbus_dev_realize;
     kdev->unrealize = vmbus_dev_unrealize;
-    device_class_set_legacy_reset(kdev, vmbus_dev_reset);
+    RESETTABLE_CLASS(klass)->phases.hold = vmbus_dev_reset_hold;
 }
 
 static void vmbus_dev_instance_init(Object *obj)
