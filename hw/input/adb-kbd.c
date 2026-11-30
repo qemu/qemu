@@ -342,10 +342,10 @@ static const VMStateDescription vmstate_adb_kbd = {
     }
 };
 
-static void adb_kbd_reset(DeviceState *dev)
+static void adb_kbd_reset_hold(Object *obj, ResetType type)
 {
-    ADBDevice *d = ADB_DEVICE(dev);
-    KBDState *s = ADB_KEYBOARD(dev);
+    ADBDevice *d = ADB_DEVICE(obj);
+    KBDState *s = ADB_KEYBOARD(obj);
 
     d->handler = 1;
     d->devaddr = ADB_DEVID_KEYBOARD;
@@ -400,7 +400,7 @@ static void adb_kbd_class_init(ObjectClass *oc, const void *data)
 
     adc->devreq = adb_kbd_request;
     adc->devhasdata = adb_kbd_has_data;
-    device_class_set_legacy_reset(dc, adb_kbd_reset);
+    RESETTABLE_CLASS(oc)->phases.hold = adb_kbd_reset_hold;
     dc->vmsd = &vmstate_adb_kbd;
 }
 
