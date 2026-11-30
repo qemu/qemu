@@ -60,10 +60,8 @@ static inline bool imx_i2c_is_master(IMXI2CState *s)
     return s->i2cr & I2CR_MSTA;
 }
 
-static void imx_i2c_reset(DeviceState *dev)
+static void imx_i2c_do_reset(IMXI2CState *s)
 {
-    IMXI2CState *s = IMX_I2C(dev);
-
     if (s->address != ADDR_RESET) {
         i2c_end_transfer(s->bus);
     }
@@ -75,6 +73,11 @@ static void imx_i2c_reset(DeviceState *dev)
     s->i2sr       = I2SR_RESET;
     s->i2dr_read  = I2DR_RESET;
     s->i2dr_write = I2DR_RESET;
+}
+
+static void imx_i2c_reset_hold(Object *obj, ResetType type)
+{
+    imx_i2c_do_reset(IMX_I2C(obj));
 }
 
 static inline void imx_i2c_raise_interrupt(IMXI2CState *s)
@@ -168,7 +171,7 @@ static void imx_i2c_write(void *opaque, hwaddr offset,
         if (imx_i2c_is_enabled(s) && ((value & I2CR_IEN) == 0)) {
             /* This is a soft reset. IADR is preserved during soft resets */
             uint16_t iadr = s->iadr;
-            imx_i2c_reset(DEVICE(s));
+            imx_i2c_do_reset(s);
             s->iadr = iadr;
         } else { /* normal write */
             s->i2cr = value & I2CR_MASK;
@@ -299,9 +302,10 @@ static void imx_i2c_realize(DeviceState *dev, Error **errp)
 static void imx_i2c_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->vmsd = &imx_i2c_vmstate;
-    device_class_set_legacy_reset(dc, imx_i2c_reset);
+    rc->phases.hold = imx_i2c_reset_hold;
     dc->realize = imx_i2c_realize;
     dc->desc = "i.MX I2C Controller";
 }
