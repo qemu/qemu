@@ -133,9 +133,9 @@ static void fsi_master_realize(DeviceState *dev, Error **errp)
     memory_region_add_subregion(&s->opb2fsi, 0, &s->cfam.mr);
 }
 
-static void fsi_master_reset(DeviceState *dev)
+static void fsi_master_reset_hold(Object *obj, ResetType type)
 {
-    FSIMasterState *s = FSI_MASTER(dev);
+    FSIMasterState *s = FSI_MASTER(obj);
 
     /* Initialize registers */
     memset(s->regs, 0, sizeof(s->regs));
@@ -147,11 +147,12 @@ static void fsi_master_reset(DeviceState *dev)
 static void fsi_master_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->bus_type = TYPE_OP_BUS;
     dc->desc = "FSI Master";
     dc->realize = fsi_master_realize;
-    device_class_set_legacy_reset(dc, fsi_master_reset);
+    rc->phases.hold = fsi_master_reset_hold;
 }
 
 static const TypeInfo fsi_master_info = {
