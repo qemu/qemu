@@ -236,9 +236,9 @@ static void sii3112_set_irq(void *opaque, int channel, int level)
     sii3112_update_irq(s);
 }
 
-static void sii3112_reset(DeviceState *dev)
+static void sii3112_reset_hold(Object *obj, ResetType type)
 {
-    SiI3112PCIState *s = SII3112_PCI(dev);
+    SiI3112PCIState *s = SII3112_PCI(obj);
     int i;
 
     for (i = 0; i < 2; i++) {
@@ -300,7 +300,7 @@ static void sii3112_pci_class_init(ObjectClass *klass, const void *data)
     pd->class_id = PCI_CLASS_STORAGE_RAID;
     pd->revision = 1;
     pd->realize = sii3112_pci_realize;
-    device_class_set_legacy_reset(dc, sii3112_reset);
+    RESETTABLE_CLASS(klass)->phases.hold = sii3112_reset_hold;
     dc->desc = "SiI3112A SATA controller";
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
 }
