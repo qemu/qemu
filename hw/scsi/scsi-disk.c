@@ -38,6 +38,7 @@
 #include "system/blockdev.h"
 #include "hw/block/block.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/core/qdev-properties-system.h"
 #include "system/dma.h"
 #include "system/system.h"
@@ -2420,9 +2421,9 @@ static void scsi_disk_refresh_max_lba(SCSIDiskState *s)
     s->qdev.max_lba = nb_sectors;
 }
 
-static void scsi_disk_reset(DeviceState *dev)
+static void scsi_disk_reset_hold(Object *obj, ResetType type)
 {
-    SCSIDiskState *s = DO_UPCAST(SCSIDiskState, qdev.qdev, dev);
+    SCSIDiskState *s = DO_UPCAST(SCSIDiskState, qdev.qdev, DEVICE(obj));
 
     scsi_device_purge_requests(&s->qdev, SENSE_CODE(RESET));
 
@@ -3252,9 +3253,10 @@ static void scsi_disk_base_class_initfn(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     SCSIDiskClass *sdc = SCSI_DISK_BASE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->fw_name = "disk";
-    device_class_set_legacy_reset(dc, scsi_disk_reset);
+    rc->phases.hold = scsi_disk_reset_hold;
     sdc->dma_readv = scsi_dma_readv;
     sdc->dma_writev = scsi_dma_writev;
     sdc->need_fua  = scsi_is_cmd_fua;
