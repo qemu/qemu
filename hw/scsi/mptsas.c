@@ -25,6 +25,7 @@
 #include "qemu/osdep.h"
 #include "hw/pci/pci.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "system/dma.h"
 #include "hw/pci/msi.h"
 #include "qemu/iov.h"
@@ -1340,9 +1341,9 @@ static void mptsas_scsi_uninit(PCIDevice *dev)
     msi_uninit(dev);
 }
 
-static void mptsas_reset(DeviceState *dev)
+static void mptsas_reset_hold(Object *obj, ResetType type)
 {
-    MPTSASState *s = MPT_SAS(dev);
+    MPTSASState *s = MPT_SAS(obj);
 
     mptsas_hard_reset(s);
 }
@@ -1424,6 +1425,7 @@ static void mptsas1068_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
     PCIDeviceClass *pc = PCI_DEVICE_CLASS(oc);
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
 
     pc->realize = mptsas_scsi_realize;
     pc->exit = mptsas_scsi_uninit;
@@ -1434,7 +1436,7 @@ static void mptsas1068_class_init(ObjectClass *oc, const void *data)
     pc->subsystem_id = 0x8000;
     pc->class_id = PCI_CLASS_STORAGE_SCSI;
     device_class_set_props(dc, mptsas_properties);
-    device_class_set_legacy_reset(dc, mptsas_reset);
+    rc->phases.hold = mptsas_reset_hold;
     dc->vmsd = &vmstate_mptsas;
     dc->desc = "LSI SAS 1068";
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
