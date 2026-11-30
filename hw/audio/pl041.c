@@ -23,6 +23,7 @@
 #include "qemu/osdep.h"
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/core/sysbus.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -513,9 +514,9 @@ static void pl041_write(void *opaque, hwaddr offset,
     pl041_isr1_update(s);
 }
 
-static void pl041_device_reset(DeviceState *d)
+static void pl041_device_reset_hold(Object *obj, ResetType type)
 {
-    PL041State *s = PL041(d);
+    PL041State *s = PL041(obj);
 
     pl041_reset(s);
 }
@@ -635,10 +636,11 @@ static const Property pl041_device_properties[] = {
 static void pl041_device_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = pl041_realize;
     set_bit(DEVICE_CATEGORY_SOUND, dc->categories);
-    device_class_set_legacy_reset(dc, pl041_device_reset);
+    rc->phases.hold = pl041_device_reset_hold;
     dc->vmsd = &vmstate_pl041;
     device_class_set_props(dc, pl041_device_properties);
 }
