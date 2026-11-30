@@ -37,6 +37,7 @@
 #include "system/address-spaces.h" /* get_system_memory() */
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/ppc/ppc4xx.h"
 #include "trace.h"
 
@@ -364,9 +365,9 @@ static void sdram_ddr_dcr_write(void *opaque, int dcrn, uint32_t val)
     }
 }
 
-static void ppc4xx_sdram_ddr_reset(DeviceState *dev)
+static void ppc4xx_sdram_ddr_reset_hold(Object *obj, ResetType type)
 {
-    Ppc4xxSdramDdrState *s = PPC4xx_SDRAM_DDR(dev);
+    Ppc4xxSdramDdrState *s = PPC4xx_SDRAM_DDR(obj);
 
     s->addr = 0;
     s->bear = 0;
@@ -435,8 +436,10 @@ static void ppc4xx_sdram_ddr_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
 
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
+
     dc->realize = ppc4xx_sdram_ddr_realize;
-    device_class_set_legacy_reset(dc, ppc4xx_sdram_ddr_reset);
+    rc->phases.hold = ppc4xx_sdram_ddr_reset_hold;
     /* Reason: only works as function of a ppc4xx SoC */
     dc->user_creatable = false;
     device_class_set_props(dc, ppc4xx_sdram_ddr_props);
@@ -636,9 +639,9 @@ static void sdram_ddr2_dcr_write(void *opaque, int dcrn, uint32_t val)
     }
 }
 
-static void ppc4xx_sdram_ddr2_reset(DeviceState *dev)
+static void ppc4xx_sdram_ddr2_reset_hold(Object *obj, ResetType type)
 {
-    Ppc4xxSdramDdr2State *s = PPC4xx_SDRAM_DDR2(dev);
+    Ppc4xxSdramDdr2State *s = PPC4xx_SDRAM_DDR2(obj);
 
     s->addr = 0;
     s->mcopt2 = 0;
@@ -719,8 +722,10 @@ static void ppc4xx_sdram_ddr2_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
 
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
+
     dc->realize = ppc4xx_sdram_ddr2_realize;
-    device_class_set_legacy_reset(dc, ppc4xx_sdram_ddr2_reset);
+    rc->phases.hold = ppc4xx_sdram_ddr2_reset_hold;
     /* Reason: only works as function of a ppc4xx SoC */
     dc->user_creatable = false;
     device_class_set_props(dc, ppc4xx_sdram_ddr2_props);
