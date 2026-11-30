@@ -135,10 +135,8 @@ static void omap_i2c_fifo_run(OMAPI2CState *s)
         s->control &= ~(1 << 1);                /* STP */
 }
 
-static void omap_i2c_reset(DeviceState *dev)
+static void omap_i2c_do_reset(OMAPI2CState *s)
 {
-    OMAPI2CState *s = OMAP_I2C(dev);
-
     s->mask = 0;
     s->stat = 0;
     s->dma = 0;
@@ -154,6 +152,11 @@ static void omap_i2c_reset(DeviceState *dev)
     s->times[0] = 0;
     s->times[1] = 0;
     s->test = 0;
+}
+
+static void omap_i2c_reset_hold(Object *obj, ResetType type)
+{
+    omap_i2c_do_reset(OMAP_I2C(obj));
 }
 
 static uint32_t omap_i2c_read(void *opaque, hwaddr addr)
@@ -328,7 +331,7 @@ static void omap_i2c_write(void *opaque, hwaddr addr,
         }
 
         if (value & 2) {
-            omap_i2c_reset(DEVICE(s));
+            omap_i2c_do_reset(s);
         }
         break;
 
@@ -336,7 +339,7 @@ static void omap_i2c_write(void *opaque, hwaddr addr,
         s->control = value & 0xcf87;
         if (~value & (1 << 15)) {               /* I2C_EN */
             if (s->revision < OMAP2_INTR_REV) {
-                omap_i2c_reset(DEVICE(s));
+                omap_i2c_do_reset(s);
             }
             break;
         }
@@ -521,9 +524,10 @@ static const Property omap_i2c_properties[] = {
 static void omap_i2c_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     device_class_set_props(dc, omap_i2c_properties);
-    device_class_set_legacy_reset(dc, omap_i2c_reset);
+    rc->phases.hold = omap_i2c_reset_hold;
     /* Reason: pointer properties "iclk", "fclk" */
     dc->user_creatable = false;
     dc->realize = omap_i2c_realize;
