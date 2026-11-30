@@ -110,16 +110,19 @@ static bool mpc_i2c_irq_is_enabled(MPCI2CState *s)
     return s->cr & CCR_MIEN;
 }
 
-static void mpc_i2c_reset(DeviceState *dev)
+static void mpc_i2c_do_reset(MPCI2CState *i2c)
 {
-    MPCI2CState *i2c = MPC_I2C(dev);
-
     i2c->address = 0xFF;
     i2c->adr = 0x00;
     i2c->fdr = 0x00;
     i2c->cr =  0x00;
     i2c->sr =  0x81;
     i2c->dr =  0x00;
+}
+
+static void mpc_i2c_reset_hold(Object *obj, ResetType type)
+{
+    mpc_i2c_do_reset(MPC_I2C(obj));
 }
 
 static void mpc_i2c_irq(MPCI2CState *s)
@@ -142,7 +145,7 @@ static void mpc_i2c_soft_reset(MPCI2CState *s)
 {
     /* This is a soft reset. ADR is preserved during soft resets */
     uint8_t adr = s->adr;
-    mpc_i2c_reset(DEVICE(s));
+    mpc_i2c_do_reset(s);
     s->adr = adr;
 }
 
@@ -337,9 +340,10 @@ static void mpc_i2c_realize(DeviceState *dev, Error **errp)
 static void mpc_i2c_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->vmsd  = &mpc_i2c_vmstate ;
-    device_class_set_legacy_reset(dc, mpc_i2c_reset);
+    rc->phases.hold = mpc_i2c_reset_hold;
     dc->realize = mpc_i2c_realize;
     dc->desc = "MPC I2C Controller";
 }
