@@ -239,10 +239,10 @@ static bool adb_mouse_has_data(ADBDevice *d)
              s->dx == 0 && s->dy == 0);
 }
 
-static void adb_mouse_reset(DeviceState *dev)
+static void adb_mouse_reset_hold(Object *obj, ResetType type)
 {
-    ADBDevice *d = ADB_DEVICE(dev);
-    MouseState *s = ADB_MOUSE(dev);
+    ADBDevice *d = ADB_DEVICE(obj);
+    MouseState *s = ADB_MOUSE(obj);
 
     d->handler = 2;
     d->devaddr = ADB_DEVID_MOUSE;
@@ -295,7 +295,7 @@ static void adb_mouse_class_init(ObjectClass *oc, const void *data)
 
     adc->devreq = adb_mouse_request;
     adc->devhasdata = adb_mouse_has_data;
-    device_class_set_legacy_reset(dc, adb_mouse_reset);
+    RESETTABLE_CLASS(oc)->phases.hold = adb_mouse_reset_hold;
     dc->vmsd = &vmstate_adb_mouse;
 }
 
