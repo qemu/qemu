@@ -13,6 +13,7 @@
 
 #include "qemu/osdep.h"
 #include "qemu/log.h"
+#include "hw/core/resettable.h"
 #include "hw/isa/vt82c686.h"
 #include "ac97.h"
 #include "trace.h"
@@ -414,9 +415,9 @@ static const MemoryRegionOps midi_ops = {
     .endianness = DEVICE_LITTLE_ENDIAN,
 };
 
-static void via_ac97_reset(DeviceState *dev)
+static void via_ac97_reset_hold(Object *obj, ResetType type)
 {
-    ViaAC97State *s = VIA_AC97(dev);
+    ViaAC97State *s = VIA_AC97(obj);
 
     codec_reset(s);
 }
@@ -466,6 +467,7 @@ static void via_ac97_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = via_ac97_realize;
     k->exit = via_ac97_exit;
@@ -476,7 +478,7 @@ static void via_ac97_class_init(ObjectClass *klass, const void *data)
     device_class_set_props(dc, via_ac97_properties);
     set_bit(DEVICE_CATEGORY_SOUND, dc->categories);
     dc->desc = "VIA AC97";
-    device_class_set_legacy_reset(dc, via_ac97_reset);
+    rc->phases.hold = via_ac97_reset_hold;
     /* Reason: Part of a south bridge chip */
     dc->user_creatable = false;
 }
