@@ -17,9 +17,6 @@
 #include "migration/migration-util.h"
 #include "qemu/module.h"
 
-
-static char *tmpfs;
-
 static void set_multifd_compression(QTestState *from, QTestState *to,
                                     const char *method)
 {
@@ -174,8 +171,6 @@ static void migration_test_add_compression_smoke(MigrationTestEnv *env)
 
 void migration_test_add_compression(MigrationTestEnv *env)
 {
-    tmpfs = env->tmpfs;
-
     migration_test_add_compression_smoke(env);
 
     if (!env->full_set) {
