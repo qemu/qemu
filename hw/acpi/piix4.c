@@ -263,9 +263,9 @@ static const VMStateDescription vmstate_acpi = {
     }
 };
 
-static void piix4_pm_reset(DeviceState *dev)
+static void piix4_pm_reset_hold(Object *obj, ResetType type)
 {
-    PIIX4PMState *s = PIIX4_PM(dev);
+    PIIX4PMState *s = PIIX4_PM(obj);
     PCIDevice *d = PCI_DEVICE(s);
     uint8_t *pci_conf = d->config;
 
@@ -600,7 +600,7 @@ static void piix4_pm_class_init(ObjectClass *klass, const void *data)
     k->device_id = PCI_DEVICE_ID_INTEL_82371AB_3;
     k->revision = 0x03;
     k->class_id = PCI_CLASS_BRIDGE_OTHER;
-    device_class_set_legacy_reset(dc, piix4_pm_reset);
+    RESETTABLE_CLASS(klass)->phases.hold = piix4_pm_reset_hold;
     dc->desc = "PM";
     dc->vmsd = &vmstate_acpi;
     device_class_set_props(dc, piix4_pm_properties);
