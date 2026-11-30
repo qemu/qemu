@@ -36,6 +36,7 @@
 #include "hw/core/irq.h"
 #include "hw/isa/isa.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/core/qdev-properties-system.h"
 #include "migration/vmstate.h"
 #include "hw/block/block.h"
@@ -66,9 +67,9 @@ struct FDCtrlISABus {
     int32_t bootindexB;
 };
 
-static void fdctrl_external_reset_isa(DeviceState *d)
+static void fdctrl_external_reset_isa_hold(Object *obj, ResetType type)
 {
-    FDCtrlISABus *isa = ISA_FDC(d);
+    FDCtrlISABus *isa = ISA_FDC(obj);
     FDCtrl *s = &isa->state;
 
     fdctrl_reset(s, 0);
@@ -302,11 +303,12 @@ static void isabus_fdc_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     AcpiDevAmlIfClass *adevc = ACPI_DEV_AML_IF_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->desc = "virtual floppy controller";
     dc->realize = isabus_fdc_realize;
     dc->fw_name = "fdc";
-    device_class_set_legacy_reset(dc, fdctrl_external_reset_isa);
+    rc->phases.hold = fdctrl_external_reset_isa_hold;
     dc->vmsd = &vmstate_isa_fdc;
     adevc->build_dev_aml = build_fdc_aml;
     device_class_set_props(dc, isa_fdc_properties);
