@@ -409,9 +409,9 @@ static void bcm2835_sdhost_init(Object *obj)
     sysbus_init_irq(SYS_BUS_DEVICE(s), &s->irq);
 }
 
-static void bcm2835_sdhost_reset(DeviceState *dev)
+static void bcm2835_sdhost_reset_hold(Object *obj, ResetType type)
 {
-    BCM2835SDHostState *s = BCM2835_SDHOST(dev);
+    BCM2835SDHostState *s = BCM2835_SDHOST(obj);
 
     s->cmd = 0;
     s->cmdarg = 0;
@@ -428,8 +428,9 @@ static void bcm2835_sdhost_reset(DeviceState *dev)
 static void bcm2835_sdhost_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, bcm2835_sdhost_reset);
+    rc->phases.hold = bcm2835_sdhost_reset_hold;
     dc->vmsd = &vmstate_bcm2835_sdhost;
 }
 
