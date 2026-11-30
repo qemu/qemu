@@ -31,6 +31,7 @@
 #include "qemu/module.h"
 #include "qemu/units.h"
 #include "hw/core/hw-error.h"
+#include "hw/core/resettable.h"
 #include "hw/core/sysbus.h"
 #include "system/hw_accel.h"
 #include "hw/ppc/ppc.h"
@@ -57,9 +58,9 @@ struct SpinState {
     SpinInfo spin[MAX_CPUS];
 };
 
-static void spin_reset(DeviceState *dev)
+static void spin_reset_hold(Object *obj, ResetType type)
 {
-    SpinState *s = E500_SPIN(dev);
+    SpinState *s = E500_SPIN(obj);
     int i;
 
     for (i = 0; i < MAX_CPUS; i++) {
@@ -176,9 +177,9 @@ static void ppce500_spin_initfn(Object *obj)
 
 static void ppce500_spin_class_init(ObjectClass *klass, const void *data)
 {
-    DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, spin_reset);
+    rc->phases.hold = spin_reset_hold;
 }
 
 static const TypeInfo ppce500_spin_info = {
