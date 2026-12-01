@@ -21,9 +21,33 @@ class TTAtlantis(LinuxKernelTest):
          '9819da19e6eef291686fdd7b029ea00e764dc62f/rootfs/riscv64/'
          'rootfs.ext2.gz'),
         'b6ed95610310b7956f9bf20c4c9c0c05fea647900df441da9dfe767d24e8b28b')
+    ASSET_HILT = Asset(
+        ('https://github.com/tenstorrent-riscv-software/hilt/releases/'
+         'download/v0.0.1-alpha/hilt-rom.elf'),
+        'e5d645b70681993f23fae4ef8bdb89b59501d310934adf781e90877874bb094b')
 
-    def do_test_riscv64_tt_atlantis(self, connect_disk):
+    def do_test_riscv64_tt_rcpu(self):
         self.set_machine('tt-atlantis')
+
+        hilt_path = self.ASSET_HILT.fetch()
+        self.machine += ',x-rcpu=on'
+        self.vm.add_args('-smp', '9')
+        self.vm.add_args('-device', f'loader,file={hilt_path},cpu-num=8')
+
+        self.vm.set_console(console_index=1)
+        pattern = 'HILT bootrom'
+
+        self.vm.launch()
+        self.wait_for_console_pattern(pattern)
+
+    def do_test_riscv64_tt_atlantis(self, connect_disk, rcpu):
+        self.set_machine('tt-atlantis')
+        if rcpu:
+            hilt_path = self.ASSET_HILT.fetch()
+            self.machine += ',x-rcpu=on'
+            self.vm.add_args('-smp', '9')
+            self.vm.add_args('-device', f'loader,file={hilt_path},cpu-num=8')
+
         kernel_path = self.ASSET_KERNEL.fetch()
         rootfs_path = self.uncompress(self.ASSET_ROOTFS)
 
@@ -48,9 +72,17 @@ class TTAtlantis(LinuxKernelTest):
         self.vm.launch()
         self.wait_for_console_pattern(pattern)
 
+    def test_riscv64_tt_atlantis_rcpu(self):
+        # test Ascalon with the rcpu enabled
+        self.do_test_riscv64_tt_atlantis(False, True)
+
     def test_riscv64_tt_atlantis(self):
         # tt-atlantis machine has no PCI host yet, so no disk
-        self.do_test_riscv64_tt_atlantis(False)
+        self.do_test_riscv64_tt_atlantis(False, False)
+
+    def test_riscv64_tt_rcpu(self):
+        # Test the RCPU console
+        self.do_test_riscv64_tt_rcpu()
 
 
 if __name__ == '__main__':
