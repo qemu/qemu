@@ -171,6 +171,11 @@ void nbd_server_start(SocketAddress *addr, uint32_t handshake_max_secs,
         return;
     }
 
+    if (tls_authz && !tls_creds) {
+        error_setg(errp, "tls-authz only makes sense with tls-creds");
+        return;
+    }
+
     nbd_server = g_new0(NBDServerData, 1);
     nbd_server->max_connections = max_connections;
     nbd_server->handshake_max_secs = handshake_max_secs;
