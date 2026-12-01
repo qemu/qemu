@@ -4996,20 +4996,6 @@ static void spapr_machine_5_2_class_options(MachineClass *mc)
 
 DEFINE_SPAPR_MACHINE(5, 2);
 
-/*
- * pseries-5.1
- */
-static void spapr_machine_5_1_class_options(MachineClass *mc)
-{
-    SpaprMachineClass *smc = SPAPR_MACHINE_CLASS(mc);
-
-    spapr_machine_5_2_class_options(mc);
-    compat_props_add(mc->compat_props, hw_compat_5_1, hw_compat_5_1_len);
-    smc->pre_5_2_numa_associativity = true;
-}
-
-DEFINE_SPAPR_MACHINE(5, 1);
-
 static void spapr_machine_register_types(void)
 {
     type_register_static(&spapr_machine_info);
