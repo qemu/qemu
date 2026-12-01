@@ -41,7 +41,7 @@ static void iommufd_backend_finalize(Object *obj)
 {
     IOMMUFDBackend *be = IOMMUFD_BACKEND(obj);
 
-    if (be->owned) {
+    if (be->fd >= 0) {
         close(be->fd);
         be->fd = -1;
     }
@@ -71,6 +71,9 @@ static bool iommufd_backend_prepare_delete(UserCreatable *uc, Error **errp)
         error_setg(errp, "Can not delete IOMMUFD backend '%s' with %d users",
                    object_get_canonical_path_component(OBJECT(uc)), be->users);
         return false;
+    }
+    if (!be->owned) {
+        cpr_delete_fd(iommufd_fd_name(be), 0);
     }
     return true;
 }
