@@ -283,9 +283,7 @@ static void spapr_numa_FORM1_affinity_init(SpaprMachineState *spapr,
         spapr->FORM1_assoc_array[i][0] = cpu_to_be32(FORM1_DIST_REF_POINTS);
 
         for (j = 1; j < FORM1_DIST_REF_POINTS; j++) {
-            uint32_t gpu_assoc = smc->pre_5_1_assoc_refpoints ?
-                                 SPAPR_GPU_NUMA_ID : cpu_to_be32(i);
-            spapr->FORM1_assoc_array[i][j] = gpu_assoc;
+            spapr->FORM1_assoc_array[i][j] = cpu_to_be32(i);
         }
 
         spapr->FORM1_assoc_array[i][FORM1_DIST_REF_POINTS] = cpu_to_be32(i);
@@ -471,11 +469,6 @@ static void spapr_numa_FORM1_write_rtas_dt(SpaprMachineState *spapr,
 
         memcpy(refpoints, legacy_refpoints, sizeof(legacy_refpoints));
         memcpy(maxdomains, legacy_maxdomains, sizeof(legacy_maxdomains));
-
-        /* pseries-5.0 and older reference-points array is {0x4, 0x4} */
-        if (smc->pre_5_1_assoc_refpoints) {
-            nr_refpoints = 2;
-        }
     }
 
     _FDT(fdt_setprop(fdt, rtas, "ibm,associativity-reference-points",

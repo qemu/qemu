@@ -2043,8 +2043,6 @@ static const Property spapr_phb_properties[] = {
     DEFINE_PROP_UINT32("numa_node", SpaprPhbState, numa_node, -1),
     DEFINE_PROP_BOOL("pcie-extended-configuration-space", SpaprPhbState,
                      pcie_ecs, true),
-    DEFINE_PROP_BOOL("pre-5.1-associativity", SpaprPhbState,
-                     pre_5_1_assoc, false),
 };
 
 static const VMStateDescription vmstate_spapr_pci_lsi = {

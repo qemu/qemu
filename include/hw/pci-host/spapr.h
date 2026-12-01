@@ -81,9 +81,6 @@ struct SpaprPhbState {
     uint32_t numa_node;
 
     bool pcie_ecs; /* Allow access to PCIe extended config space? */
-
-    /* Fields for migration compatibility hacks */
-    bool pre_5_1_assoc;
 };
 
 #define SPAPR_PCI_MEM_WIN_BUS_OFFSET 0x80000000ULL
