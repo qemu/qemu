@@ -85,6 +85,7 @@ typedef struct DisasContext {
     uint32_t tb_flags;
     int mmu_idx;
     int privilege;
+    unsigned goto_tb_idx;
     uint32_t psw_xb;
     bool psw_n_nonzero;
     bool psw_b_next;
@@ -791,7 +792,8 @@ static bool gen_illegal(DisasContext *ctx)
 static bool use_goto_tb(DisasContext *ctx, const DisasIAQE *f,
                         const DisasIAQE *b)
 {
-    return (!iaqe_variable(f) &&
+    return (ctx->goto_tb_idx <= TB_EXIT_IDXMAX &&
+            !iaqe_variable(f) &&
             (b == NULL || !iaqe_variable(b)) &&
             translator_use_goto_tb(&ctx->base, ctx->iaoq_first + f->disp));
 }
@@ -808,11 +810,13 @@ static bool use_nullify_skip(DisasContext *ctx)
                 & TARGET_PAGE_MASK) == 0);
 }
 
-static void gen_goto_tb(DisasContext *ctx, int which,
+static void gen_goto_tb(DisasContext *ctx,
                         const DisasIAQE *f, const DisasIAQE *b)
 {
     install_iaq_entries(ctx, f, b);
     if (use_goto_tb(ctx, f, b)) {
+        unsigned which = ctx->goto_tb_idx++;
+
         tcg_gen_goto_tb(which);
         tcg_gen_exit_tb(ctx->base.tb, which);
     } else {
@@ -1692,13 +1696,32 @@ static bool do_load(DisasContext *ctx, unsigned rt, unsigned rb,
     return nullify_end(ctx);
 }
 
+static void gen_fp_assist_check(DisasContext *ctx)
+{
+#ifndef CONFIG_USER_ONLY
+    if (!ctx->is_pa20) {
+        TCGv_i32 fpsr = tcg_temp_new_i32();
+        DisasDelayException *e = delay_excp(ctx, EXCP_ASSIST_DELAYED);
+
+        tcg_gen_ld_i32(fpsr, tcg_env, offsetof(CPUHPPAState, fr0_shadow));
+        tcg_gen_brcondi_i32(TCG_COND_TSTNE, fpsr, R_FPSR_T_MASK, e->lab);
+    }
+#endif
+}
+
+static void fp_nullify_over(DisasContext *ctx)
+{
+    nullify_over(ctx);
+    gen_fp_assist_check(ctx);
+}
+
 static bool do_floadw(DisasContext *ctx, unsigned rt, unsigned rb,
                       unsigned rx, int scale, int64_t disp,
                       unsigned sp, int modify)
 {
     TCGv_i32 tmp;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
 
     tmp = tcg_temp_new_i32();
     do_load_32(ctx, tmp, rb, rx, scale, disp, sp, modify, MO_UL);
@@ -1745,7 +1768,7 @@ static bool do_floadd(DisasContext *ctx, unsigned rt, unsigned rb,
 {
     TCGv_i64 tmp;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
 
     tmp = tcg_temp_new_i64();
     do_load_64(ctx, tmp, rb, rx, scale, disp, sp, modify, MO_UQ);
@@ -1782,7 +1805,7 @@ static bool do_fstorew(DisasContext *ctx, unsigned rt, unsigned rb,
 {
     TCGv_i32 tmp;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
 
     tmp = load_frw_i32(rt);
     do_store_32(ctx, tmp, rb, rx, scale, disp, sp, modify, MO_UL);
@@ -1807,8 +1830,22 @@ static bool do_fstored(DisasContext *ctx, unsigned rt, unsigned rb,
 
     nullify_over(ctx);
 
+    if (rt != 0) {
+        gen_fp_assist_check(ctx);
+    }
     tmp = load_frd(rt);
     do_store_64(ctx, tmp, rb, rx, scale, disp, sp, modify, MO_UQ);
+#ifndef CONFIG_USER_ONLY
+    if (rt == 0 && !ctx->is_pa20) {
+        TCGv_i32 fpsr = tcg_temp_new_i32();
+
+        /* FSTD FR0 saves T in memory and clears it only after the store. */
+        tcg_gen_andi_i64(tmp, tmp, ~((uint64_t)R_FPSR_T_MASK << 32));
+        save_frd(0, tmp);
+        tcg_gen_extrh_i64_i32(fpsr, tmp);
+        tcg_gen_st_i32(fpsr, tcg_env, offsetof(CPUHPPAState, fr0_shadow));
+    }
+#endif
 
     return nullify_end(ctx);
 }
@@ -1827,7 +1864,7 @@ static bool do_fop_wew(DisasContext *ctx, unsigned rt, unsigned ra,
 {
     TCGv_i32 tmp;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
     tmp = load_frw0_i32(ra);
 
     func(tmp, tcg_env, tmp);
@@ -1842,7 +1879,7 @@ static bool do_fop_wed(DisasContext *ctx, unsigned rt, unsigned ra,
     TCGv_i32 dst;
     TCGv_i64 src;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
     src = load_frd(ra);
     dst = tcg_temp_new_i32();
 
@@ -1857,7 +1894,7 @@ static bool do_fop_ded(DisasContext *ctx, unsigned rt, unsigned ra,
 {
     TCGv_i64 tmp;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
     tmp = load_frd0(ra);
 
     func(tmp, tcg_env, tmp);
@@ -1872,7 +1909,7 @@ static bool do_fop_dew(DisasContext *ctx, unsigned rt, unsigned ra,
     TCGv_i32 src;
     TCGv_i64 dst;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
     src = load_frw0_i32(ra);
     dst = tcg_temp_new_i64();
 
@@ -1888,7 +1925,7 @@ static bool do_fop_weww(DisasContext *ctx, unsigned rt,
 {
     TCGv_i32 a, b;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
     a = load_frw0_i32(ra);
     b = load_frw0_i32(rb);
 
@@ -1904,7 +1941,7 @@ static bool do_fop_dedd(DisasContext *ctx, unsigned rt,
 {
     TCGv_i64 a, b;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
     a = load_frd0(ra);
     b = load_frd0(rb);
 
@@ -1927,7 +1964,7 @@ static bool do_dbranch(DisasContext *ctx, int64_t disp,
             if (use_nullify_skip(ctx)) {
                 nullify_set(ctx, 0);
                 store_psw_xb(ctx, 0);
-                gen_goto_tb(ctx, 0, &ctx->iaq_j, NULL);
+                gen_goto_tb(ctx, &ctx->iaq_j, NULL);
                 ctx->base.is_jmp = DISAS_NORETURN;
                 return true;
             }
@@ -1942,17 +1979,17 @@ static bool do_dbranch(DisasContext *ctx, int64_t disp,
         if (is_n && use_nullify_skip(ctx)) {
             nullify_set(ctx, 0);
             store_psw_xb(ctx, 0);
-            gen_goto_tb(ctx, 0, &ctx->iaq_j, NULL);
+            gen_goto_tb(ctx, &ctx->iaq_j, NULL);
         } else {
             nullify_set(ctx, is_n);
             store_psw_xb(ctx, PSW_B);
-            gen_goto_tb(ctx, 0, &ctx->iaq_b, &ctx->iaq_j);
+            gen_goto_tb(ctx, &ctx->iaq_b, &ctx->iaq_j);
         }
         nullify_end(ctx);
 
         nullify_set(ctx, 0);
         store_psw_xb(ctx, 0);
-        gen_goto_tb(ctx, 1, &ctx->iaq_b, NULL);
+        gen_goto_tb(ctx, &ctx->iaq_b, NULL);
         ctx->base.is_jmp = DISAS_NORETURN;
     }
     return true;
@@ -1984,7 +2021,7 @@ static bool do_cbranch(DisasContext *ctx, int64_t disp, bool is_n,
         nullify_set(ctx, 0);
         store_psw_xb(ctx, 0);
         next = iaqe_incr(&ctx->iaq_b, 4);
-        gen_goto_tb(ctx, 0, &next, NULL);
+        gen_goto_tb(ctx, &next, NULL);
     } else {
         if (!n && ctx->null_lab) {
             gen_set_label(ctx->null_lab);
@@ -1992,7 +2029,7 @@ static bool do_cbranch(DisasContext *ctx, int64_t disp, bool is_n,
         }
         nullify_set(ctx, n);
         store_psw_xb(ctx, 0);
-        gen_goto_tb(ctx, 0, &ctx->iaq_b, NULL);
+        gen_goto_tb(ctx, &ctx->iaq_b, NULL);
     }
 
     gen_set_label(taken);
@@ -2004,11 +2041,11 @@ static bool do_cbranch(DisasContext *ctx, int64_t disp, bool is_n,
     if (n && use_nullify_skip(ctx)) {
         nullify_set(ctx, 0);
         store_psw_xb(ctx, 0);
-        gen_goto_tb(ctx, 1, &next, NULL);
+        gen_goto_tb(ctx, &next, NULL);
     } else {
         nullify_set(ctx, n);
         store_psw_xb(ctx, PSW_B);
-        gen_goto_tb(ctx, 1, &ctx->iaq_b, &next);
+        gen_goto_tb(ctx, &ctx->iaq_b, &next);
     }
 
     /* Not taken: the branch itself was nullified.  */
@@ -4133,7 +4170,7 @@ static bool trans_fid_f(DisasContext *ctx, arg_fid_f *a)
         ret = 0x0f080000000000ULL; /* PA7300LC (PCX-L2) */
     }
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
     save_frd(0, tcg_constant_i64(ret));
     return nullify_end(ctx);
 }
@@ -4239,12 +4276,18 @@ static bool trans_fnegabs_d(DisasContext *ctx, arg_fclass01 *a)
 
 static bool trans_fcnv_d_f(DisasContext *ctx, arg_fclass01 *a)
 {
-    return do_fop_wed(ctx, a->t, a->r, gen_helper_fcnv_d_s);
+    fp_nullify_over(ctx);
+    gen_helper_fcnv_d_s(tcg_env, load_frd(a->r), tcg_constant_i32(a->t),
+                       tcg_constant_i32(ctx->insn));
+    return nullify_end(ctx);
 }
 
 static bool trans_fcnv_f_d(DisasContext *ctx, arg_fclass01 *a)
 {
-    return do_fop_dew(ctx, a->t, a->r, gen_helper_fcnv_s_d);
+    fp_nullify_over(ctx);
+    gen_helper_fcnv_s_d(tcg_env, load_frw0_i32(a->r), tcg_constant_i32(a->t),
+                       tcg_constant_i32(ctx->insn));
+    return nullify_end(ctx);
 }
 
 static bool trans_fcnv_w_f(DisasContext *ctx, arg_fclass01 *a)
@@ -4375,7 +4418,7 @@ static bool trans_fcmp_f(DisasContext *ctx, arg_fclass2 *a)
 {
     TCGv_i32 ta, tb, tc, ty;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
 
     ta = load_frw0_i32(a->r1);
     tb = load_frw0_i32(a->r2);
@@ -4392,7 +4435,7 @@ static bool trans_fcmp_d(DisasContext *ctx, arg_fclass2 *a)
     TCGv_i64 ta, tb;
     TCGv_i32 tc, ty;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
 
     ta = load_frd0(a->r1);
     tb = load_frd0(a->r2);
@@ -4411,9 +4454,6 @@ static bool trans_ftest(DisasContext *ctx, arg_ftest *a)
     TCGv_i64 t;
 
     nullify_over(ctx);
-
-    t = tcg_temp_new_i64();
-    tcg_gen_ld32u_i64(t, tcg_env, offsetof(CPUHPPAState, fr0_shadow));
 
     if (a->y == 1) {
         switch (a->c) {
@@ -4450,6 +4490,9 @@ static bool trans_ftest(DisasContext *ctx, arg_ftest *a)
         mask = R_FPSR_CA0_MASK >> cbit;
     }
 
+    gen_fp_assist_check(ctx);
+    t = tcg_temp_new_i64();
+    tcg_gen_ld32u_i64(t, tcg_env, offsetof(CPUHPPAState, fr0_shadow));
     ctx->null_cond = cond_make_ti(tc, t, mask);
     return nullify_end(ctx);
 }
@@ -4480,11 +4523,27 @@ static bool trans_fsub_d(DisasContext *ctx, arg_fclass3 *a)
 
 static bool trans_fmpy_f(DisasContext *ctx, arg_fclass3 *a)
 {
+#ifndef CONFIG_USER_ONLY
+    if (!ctx->is_pa20) {
+        fp_nullify_over(ctx);
+        gen_helper_fmpy_pa1(tcg_env, load_frw0_i64(a->r1), load_frw0_i64(a->r2),
+                            tcg_constant_i32(a->t), tcg_constant_i32(ctx->insn));
+        return nullify_end(ctx);
+    }
+#endif
     return do_fop_weww(ctx, a->t, a->r1, a->r2, gen_helper_fmpy_s);
 }
 
 static bool trans_fmpy_d(DisasContext *ctx, arg_fclass3 *a)
 {
+#ifndef CONFIG_USER_ONLY
+    if (!ctx->is_pa20) {
+        fp_nullify_over(ctx);
+        gen_helper_fmpy_pa1(tcg_env, load_frd0(a->r1), load_frd0(a->r2),
+                            tcg_constant_i32(a->t), tcg_constant_i32(ctx->insn));
+        return nullify_end(ctx);
+    }
+#endif
     return do_fop_dedd(ctx, a->t, a->r1, a->r2, gen_helper_fmpy_d);
 }
 
@@ -4498,11 +4557,21 @@ static bool trans_fdiv_d(DisasContext *ctx, arg_fclass3 *a)
     return do_fop_dedd(ctx, a->t, a->r1, a->r2, gen_helper_fdiv_d);
 }
 
+static bool trans_frem_f(DisasContext *ctx, arg_fclass3 *a)
+{
+    return do_fop_weww(ctx, a->t, a->r1, a->r2, gen_helper_frem_s);
+}
+
+static bool trans_frem_d(DisasContext *ctx, arg_fclass3 *a)
+{
+    return do_fop_dedd(ctx, a->t, a->r1, a->r2, gen_helper_frem_d);
+}
+
 static bool trans_xmpyu(DisasContext *ctx, arg_xmpyu *a)
 {
     TCGv_i64 x, y;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
 
     x = load_frw0_i64(a->r1);
     y = load_frw0_i64(a->r2);
@@ -4526,6 +4595,18 @@ static bool do_fmpyadd_s(DisasContext *ctx, arg_mpyadd *a, bool is_sub)
     int rm2 = fmpyadd_s_reg(a->rm2);
     int rm1 = fmpyadd_s_reg(a->rm1);
 
+#ifndef CONFIG_USER_ONLY
+    /* A zero addend field in FMPYADD encodes FMPYCFXT on PA7300LC. */
+    if (!ctx->is_pa20 && (is_sub || a->ra != 0)) {
+        fp_nullify_over(ctx);
+        gen_helper_fmpyadd_pa1(tcg_env,
+                              load_frw0_i64(rm1), load_frw0_i64(rm2),
+                              load_frw0_i64(ta), load_frw0_i64(ra),
+                              tcg_constant_i32((ta << 6) | tm),
+                              tcg_constant_i32(ctx->insn));
+        return nullify_end(ctx);
+    }
+#endif
     nullify_over(ctx);
 
     do_fop_weww(ctx, tm, rm1, rm2, gen_helper_fmpy_s);
@@ -4547,6 +4628,17 @@ static bool trans_fmpysub_f(DisasContext *ctx, arg_mpyadd *a)
 
 static bool do_fmpyadd_d(DisasContext *ctx, arg_mpyadd *a, bool is_sub)
 {
+#ifndef CONFIG_USER_ONLY
+    if (!ctx->is_pa20 && (is_sub || a->ra != 0)) {
+        fp_nullify_over(ctx);
+        gen_helper_fmpyadd_pa1(tcg_env,
+                              load_frd0(a->rm1), load_frd0(a->rm2),
+                              load_frd0(a->ta), load_frd0(a->ra),
+                              tcg_constant_i32((a->ta << 6) | a->tm),
+                              tcg_constant_i32(ctx->insn));
+        return nullify_end(ctx);
+    }
+#endif
     nullify_over(ctx);
 
     do_fop_dedd(ctx, a->tm, a->rm1, a->rm2, gen_helper_fmpy_d);
@@ -4570,7 +4662,7 @@ static bool trans_fmpyfadd_f(DisasContext *ctx, arg_fmpyfadd_f *a)
 {
     TCGv_i32 x, y, z;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
     x = load_frw0_i32(a->rm1);
     y = load_frw0_i32(a->rm2);
     z = load_frw0_i32(a->ra3);
@@ -4589,7 +4681,7 @@ static bool trans_fmpyfadd_d(DisasContext *ctx, arg_fmpyfadd_d *a)
 {
     TCGv_i64 x, y, z;
 
-    nullify_over(ctx);
+    fp_nullify_over(ctx);
     x = load_frd0(a->rm1);
     y = load_frd0(a->rm2);
     z = load_frd0(a->ra3);
@@ -4882,7 +4974,7 @@ static void hppa_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
             && (ctx->null_cond.c == TCG_COND_NEVER
                 || ctx->null_cond.c == TCG_COND_ALWAYS)) {
             nullify_set(ctx, ctx->null_cond.c == TCG_COND_ALWAYS);
-            gen_goto_tb(ctx, 0, f, b);
+            gen_goto_tb(ctx, f, b);
             break;
         }
         /* FALLTHRU */

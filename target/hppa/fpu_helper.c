@@ -113,6 +113,10 @@ static void update_fr0_op(CPUHPPAState *env, uintptr_t ra)
         shadow = FIELD_DP32(shadow, FPSR, T, 1);
         /* fill exception register #1, which is lower 32-bits of fr[0] */
 #if !defined(CONFIG_USER_ONLY)
+        if (!hppa_is_pa20(env)) {
+            /* Drop any retained ER2 record before an immediate trap. */
+            env->fr[1] = (uint32_t)env->fr[1];
+        }
         if (hard_exp & (R_FPSR_ENA_O_MASK | R_FPSR_ENA_U_MASK)) {
             /* over- and underflow both set overflow flag only */
             fr1 = FIELD_DP32(fr1, FPSR, C, 1);
@@ -177,6 +181,13 @@ float32 HELPER(fdiv_s)(CPUHPPAState *env, float32 a, float32 b)
     return ret;
 }
 
+float32 HELPER(frem_s)(CPUHPPAState *env, float32 a, float32 b)
+{
+    float32 ret = float32_rem(a, b, &env->fp_status);
+    update_fr0_op(env, GETPC());
+    return ret;
+}
+
 float64 HELPER(fsqrt_d)(CPUHPPAState *env, float64 arg)
 {
     float64 ret = float64_sqrt(arg, &env->fp_status);
@@ -219,18 +230,170 @@ float64 HELPER(fdiv_d)(CPUHPPAState *env, float64 a, float64 b)
     return ret;
 }
 
-float64 HELPER(fcnv_s_d)(CPUHPPAState *env, float32 arg)
+float64 HELPER(frem_d)(CPUHPPAState *env, float64 a, float64 b)
 {
-    float64 ret = float32_to_float64(arg, &env->fp_status);
+    float64 ret = float64_rem(a, b, &env->fp_status);
     update_fr0_op(env, GETPC());
     return ret;
 }
 
-float32 HELPER(fcnv_d_s)(CPUHPPAState *env, float64 arg)
+#ifndef CONFIG_USER_ONLY
+static void defer_fp_unimplemented(CPUHPPAState *env, uint32_t insn)
 {
-    float32 ret = float64_to_float32(arg, &env->fp_status);
+    uint32_t code;
+
+    switch (insn >> 26) {
+    case 0x06:
+        code = 0x03;
+        break;
+    case 0x26:
+        code = 0x23;
+        break;
+    case 0x0c:
+        code = 0x09;
+        break;
+    case 0x0e:
+        code = 0x0b;
+        break;
+    default:
+        g_assert_not_reached();
+    }
+
+    uint32_t record = deposit32(insn, 26, 6, code);
+
+    /* PA7300LC records the original operation in exception register 2. */
+    env->fr[1] = deposit64(env->fr[1], 32, 32, record);
+    env->fr0_shadow |= R_FPSR_T_MASK;
+    env->fr[0] = deposit64(env->fr[0], 32, 32, env->fr0_shadow);
+}
+
+static float_status pa1_multiply_status(CPUHPPAState *env)
+{
+    float_status status = env->fp_status;
+
+    if (!(env->fr0_shadow & R_FPSR_D_MASK)) {
+        /* Identify tiny results even when IEEE underflow is not raised. */
+        set_flush_to_zero(true, &status);
+        set_float_ftz_detection(float_ftz_after_rounding, &status);
+    }
+    return status;
+}
+
+static bool pa1_multiply_needs_assist(CPUHPPAState *env,
+                                    const float_status *status, bool single,
+                                    bool multiply, uint64_t a, uint64_t b)
+{
+    if (env->fr0_shadow & R_FPSR_D_MASK) {
+        return false;
+    }
+    if (get_float_exception_flags(status) & float_flag_output_denormal_flushed) {
+        return true;
+    }
+
+    uint64_t sign_mask = single ? INT32_MAX : INT64_MAX;
+    uint64_t min_normal = single ? 0x00800000 : 0x0010000000000000ULL;
+    uint64_t infinity = single ? 0x7f800000 : 0x7ff0000000000000ULL;
+
+    a &= sign_mask;
+    b &= sign_mask;
+    return (a != 0 && a < min_normal && b != infinity &&
+            (!multiply || b != 0)) ||
+           (b != 0 && b < min_normal && a != infinity &&
+            (!multiply || a != 0));
+}
+
+static void pa1_multiply_write_result(CPUHPPAState *env, uint32_t reg,
+                                      bool single, uint64_t result,
+                                      const float_status *status, uintptr_t ra)
+{
+    set_float_exception_flags(get_float_exception_flags(status),
+                              &env->fp_status);
+    update_fr0_op(env, ra);
+    if (single) {
+        unsigned shift = reg & 32 ? 0 : 32;
+
+        reg &= 31;
+        env->fr[reg] = deposit64(env->fr[reg], shift, 32, result);
+    } else {
+        env->fr[reg] = result;
+    }
+}
+
+void HELPER(fmpy_pa1)(CPUHPPAState *env, uint64_t a, uint64_t b,
+                      uint32_t reg, uint32_t insn)
+{
+    bool single = !extract32(insn, 11, 1);
+    float_status status = pa1_multiply_status(env);
+    uint64_t product = single ? float32_mul(a, b, &status)
+                              : float64_mul(a, b, &status);
+
+    if (pa1_multiply_needs_assist(env, &status, single, true, a, b)) {
+        defer_fp_unimplemented(env, insn);
+        return;
+    }
+    pa1_multiply_write_result(env, reg, single, product, &status, GETPC());
+}
+
+void HELPER(fmpyadd_pa1)(CPUHPPAState *env, uint64_t m1, uint64_t m2,
+                        uint64_t a1, uint64_t a2, uint32_t regs, uint32_t insn)
+{
+    bool single = extract32(insn, 5, 1);
+    bool subtract = (insn >> 26) == 0x26;
+    float_status multiply_status = pa1_multiply_status(env);
+    float_status add_status = multiply_status;
+    uint64_t product, sum;
+
+    if (single) {
+        product = float32_mul(m1, m2, &multiply_status);
+        sum = subtract ? float32_sub(a1, a2, &add_status)
+                       : float32_add(a1, a2, &add_status);
+    } else {
+        product = float64_mul(m1, m2, &multiply_status);
+        sum = subtract ? float64_sub(a1, a2, &add_status)
+                       : float64_add(a1, a2, &add_status);
+    }
+
+    if (pa1_multiply_needs_assist(env, &multiply_status, single, true, m1, m2) ||
+        pa1_multiply_needs_assist(env, &add_status, single, false, a1, a2)) {
+        defer_fp_unimplemented(env, insn);
+        return;
+    }
+    pa1_multiply_write_result(env, regs & 63, single, product,
+                              &multiply_status, GETPC());
+    pa1_multiply_write_result(env, regs >> 6, single, sum, &add_status, GETPC());
+}
+#endif
+
+void HELPER(fcnv_s_d)(CPUHPPAState *env, float32 arg, uint32_t reg, uint32_t insn)
+{
+    float64 ret;
+
+#ifndef CONFIG_USER_ONLY
+    if (!hppa_is_pa20(env) && float32_is_any_nan(arg)) {
+        defer_fp_unimplemented(env, insn);
+        return;
+    }
+#endif
+    ret = float32_to_float64(arg, &env->fp_status);
     update_fr0_op(env, GETPC());
-    return ret;
+    env->fr[reg] = ret;
+}
+
+void HELPER(fcnv_d_s)(CPUHPPAState *env, float64 arg, uint32_t reg, uint32_t insn)
+{
+    float32 ret;
+    unsigned shift = reg & 32 ? 0 : 32;
+
+#ifndef CONFIG_USER_ONLY
+    if (!hppa_is_pa20(env) && float64_is_any_nan(arg)) {
+        defer_fp_unimplemented(env, insn);
+        return;
+    }
+#endif
+    ret = float64_to_float32(arg, &env->fp_status);
+    update_fr0_op(env, GETPC());
+    reg &= 31;
+    env->fr[reg] = deposit64(env->fr[reg], shift, 32, ret);
 }
 
 float32 HELPER(fcnv_w_s)(CPUHPPAState *env, int32_t arg)
