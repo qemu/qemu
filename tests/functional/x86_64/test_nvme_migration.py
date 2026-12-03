@@ -75,6 +75,11 @@ class X8664NVMeMigrationTest(MigrationTest):
     def launch_source_vm(self, vm):
         vm.launch()
 
+        vm.cmd('migrate-set-parameters', **{
+            'downtime-limit': 2000000,
+            'max-bandwidth': 10 * 1024**3,
+        })
+
         self.wait_for_console_pattern('Entering emergency mode.', vm)
         prompt = '# '
         self.wait_for_console_pattern(prompt, vm)
@@ -93,6 +98,8 @@ class X8664NVMeMigrationTest(MigrationTest):
         exec_command_and_wait_for_pattern(self, 'mount -t proc proc /proc',
                                           prompt, vm=vm)
         exec_command_and_wait_for_pattern(self, 'mount -t sysfs sysfs /sys',
+                                          prompt, vm=vm)
+        exec_command_and_wait_for_pattern(self, 'mount -t tmpfs tmpfs /tmp',
                                           prompt, vm=vm)
 
         # Run workload before migration to check if it continues
