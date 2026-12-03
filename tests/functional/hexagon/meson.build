@@ -7,6 +7,7 @@ tests_hexagon_system_thorough = [
   'hlx',
   'linux',
   'minivm',
+  'minivm_linux',
 ]
 
 test_hexagon_timeouts = {
@@ -15,4 +16,5 @@ test_hexagon_timeouts = {
   'systests': 180,
   'hlx': 180,
   'linux': 240,
+  'minivm_linux': 360,
 }
