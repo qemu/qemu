@@ -392,13 +392,10 @@ bool hex_check_interrupts(CPUHexagonState *env)
 {
     CPUState *cs = env_cpu(env);
     bool int_handled = false;
-    bool ssr_ex;
     int max_ints = 32;
     bool schedcfgen;
 
     BQL_LOCK_GUARD();
-
-    ssr_ex = get_ssr_ex(env);
 
     /* Early exit if nothing pending */
     if (get_ipend(env) == 0) {
@@ -409,7 +406,7 @@ bool hex_check_interrupts(CPUHexagonState *env)
     schedcfgen = get_schedcfgen(env);
     for (int i = 0; i < max_ints; i++) {
         if (!get_iad_bit(env, i) && get_ipend_bit(env, i)) {
-            bool syscfg_gie, iad, ssr_ie, imask;
+            bool syscfg_gie, iad, ssr_ie, ssr_ex, imask;
 
             qemu_log_mask(CPU_LOG_INT,
                           "%s: thread[" TARGET_FMT_ld "] "
@@ -429,6 +426,7 @@ bool hex_check_interrupts(CPUHexagonState *env)
             syscfg_gie = get_syscfg_gie(env);
             iad = get_iad_bit(env, i);
             ssr_ie = get_ssr_ie(env);
+            ssr_ex = get_ssr_ex(env);
             imask = get_imask_bit(env, i);
 
             qemu_log_mask(CPU_LOG_INT,
@@ -449,16 +447,17 @@ bool hex_check_interrupts(CPUHexagonState *env)
     }
 
     /*
-     * If we didn't handle the interrupt and it wasn't
-     * because we were in EX state, then we won't be able
-     * to execute the interrupt on this CPU unless something
-     * changes in the CPU state.  Clear the interrupt_request bits
-     * while preserving the IPEND bits, and we can re-assert the
-     * interrupt_request bit(s) when we execute one of those instructions.
+     * If we didn't handle the interrupt then we won't be able to execute
+     * it on this CPU unless something changes in the CPU state.  That
+     * includes leaving EX state: hexagon_modify_ssr() raises the
+     * interrupt_request bit(s) again when EX is cleared.  Clear the
+     * interrupt_request bits while preserving the IPEND bits, and we can
+     * re-assert the interrupt_request bit(s) when we execute one of those
+     * instructions.
      */
-    if (!int_handled && !ssr_ex) {
+    if (!int_handled) {
         restore_state(env, int_handled);
-    } else if (int_handled) {
+    } else {
         assert(!cs->halted);
     }
 
