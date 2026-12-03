@@ -513,8 +513,8 @@ void sme_ld1(CPUARMState *env, void *za, uint64_t *vg,
 
     if (!vertical) {
         memset(za, 0, reg_max);
-    } else if (reg_off) {
-        clr_fn(za, 0, reg_off);
+    } else {
+        clr_fn(za, 0, reg_max);
     }
 
     set_helper_retaddr(ra);
@@ -524,8 +524,6 @@ void sme_ld1(CPUARMState *env, void *za, uint64_t *vg,
         do {
             if ((pg >> (reg_off & 63)) & 1) {
                 host_fn(za, reg_off, host + reg_off);
-            } else if (vertical) {
-                clr_fn(za, reg_off, esize);
             }
             reg_off += esize;
         } while (reg_off <= reg_last && (reg_off & 63));
@@ -554,8 +552,6 @@ void sme_ld1(CPUARMState *env, void *za, uint64_t *vg,
             do {
                 if ((pg >> (reg_off & 63)) & 1) {
                     host_fn(za, reg_off, host + reg_off);
-                } else if (vertical) {
-                    clr_fn(za, reg_off, esize);
                 }
                 reg_off += esize;
             } while (reg_off & 63);
