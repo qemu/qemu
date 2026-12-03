@@ -36,11 +36,14 @@ when running an uninstalled build.
      - ``0xa0000000``
      - ``sa8797p_nsp0``
 
-``hexagon_loadlinux_<suffix>``
+``hexagon_loadlinux_<suffix>``, ``hexagon_minivm_<suffix>``
   Boots a guest operating system written for the Hexagon VM interface.
-  Despite the name, it is not specific to Linux. H2 starts the guest from
+  Despite the name, it is not specific to Linux. H2/minivm start the guest from
   an image that QEMU has placed at the ``-kernel`` address in the table
   above.
+
+  For more info on minivm, see <https://github.com/qualcomm/hexagonMVM>.
+  For more info on H2, see <https://github.com/qualcomm/hexagon-hypervisor>.
 
 ``hexagon_booter_<suffix>``
   Runs H2 user programs.  The booter creates a VM, loads a program
@@ -53,5 +56,3 @@ when running an uninstalled build.
 
   Programs are loaded at ``0xa2000000`` by default; the booter's
   ``--guest_base`` option changes this (``arg=--help`` lists its options).
-
-  For more info, see <https://github.com/qualcomm/hexagon-hypervisor>.
