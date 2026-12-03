@@ -2215,6 +2215,23 @@ static bool get_phys_addr_lpae(CPUARMState *env, S1Translate *ptw,
          * which are all arranged so that 0 means "no effect", so
          * we can gather them up by ORing in the bits at each level).
          */
+        if (!((descriptor & (1 << 10)) > 0) && param.haft) {
+            /*
+             * FEAT_HAFT needs to update table descriptor in memory.
+             *
+             * We need to store the update before going to the next level.
+             */
+            new_descriptor |= 1 << 10;
+            new_descriptor =
+                arm_casq_ptw(env, descriptor, new_descriptor, ptw, fi);
+            if (fi->type != ARMFault_None) {
+                goto do_fault;
+            }
+            if (new_descriptor != descriptor) {
+                descriptor = new_descriptor;
+                goto restart_atomic_update;
+            }
+        }
         tableattrs |= extract64(descriptor, 59, 5);
         level++;
         indexmask = indexmask_grainsize;

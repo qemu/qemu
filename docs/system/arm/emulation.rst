@@ -97,6 +97,7 @@ the following architecture extensions:
 - FEAT_GCS (Guarded Control Stack Extension)
 - FEAT_GTG (Guest translation granule size)
 - FEAT_HAF (Hardware management of the Access flag)
+- FEAT_HAFT (Hardware managed Access Flag for Table descriptors)
 - FEAT_HAFDBS (Hardware management of the access flag and dirty bit state)
 - FEAT_HBC (Hinted conditional branches)
 - FEAT_HCX (Support for the HCRX_EL2 register)
