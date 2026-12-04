@@ -97,14 +97,16 @@ int main(int argc, char **argv)
 
     for (size_t i = 0; i < ARRAY_SIZE(qcom_dsp_machines); i++) {
         const char *name = qcom_dsp_machines[i];
-        g_autofree char *path = NULL;
+        g_autofree char *console_path =
+            g_strdup_printf("/qcom-dsp/%s/console", name);
+        g_autofree char *slots_path =
+            g_strdup_printf("/qcom-dsp/%s/virtio-slots", name);
+        g_autofree char *drive_path =
+            g_strdup_printf("/qcom-dsp/%s/default-drive", name);
 
-        path = g_strdup_printf("/qcom-dsp/%s/console", name);
-        qtest_add_data_func(path, name, test_console);
-        path = g_strdup_printf("/qcom-dsp/%s/virtio-slots", name);
-        qtest_add_data_func(path, name, test_virtio_slots);
-        path = g_strdup_printf("/qcom-dsp/%s/default-drive", name);
-        qtest_add_data_func(path, name, test_default_drive);
+        qtest_add_data_func(console_path, name, test_console);
+        qtest_add_data_func(slots_path, name, test_virtio_slots);
+        qtest_add_data_func(drive_path, name, test_default_drive);
     }
 
     qtest_add_data_func("/qcom-dsp/sm8975-nsp/tcm", NULL, test_tcm);
