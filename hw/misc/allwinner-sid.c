@@ -107,9 +107,9 @@ static const MemoryRegionOps allwinner_sid_ops = {
     .impl.min_access_size = 4,
 };
 
-static void allwinner_sid_reset(DeviceState *dev)
+static void allwinner_sid_hold_reset(Object *obj, ResetType type)
 {
-    AwSidState *s = AW_SID(dev);
+    AwSidState *s = AW_SID(obj);
 
     /* Set default values for registers */
     s->control = 0;
@@ -146,8 +146,9 @@ static const VMStateDescription allwinner_sid_vmstate = {
 static void allwinner_sid_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, allwinner_sid_reset);
+    rc->phases.hold = allwinner_sid_hold_reset;
     dc->vmsd = &allwinner_sid_vmstate;
     device_class_set_props(dc, allwinner_sid_properties);
 }
