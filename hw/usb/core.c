@@ -439,6 +439,21 @@ void usb_handle_packet(USBDevice *dev, USBPacket *p)
     assert(dev->state == USB_STATE_DEFAULT);
     usb_packet_check_state(p, USB_PACKET_SETUP);
 
+    /*
+     * A non-control endpoint is unidirectional, so a data transfer
+     * must match the direction of the endpoint object it targets. For
+     * some host controllers this mismatch is impossible, but for xHCI
+     * in particular it can happen.
+     */
+    if (p->ep->nr != 0 && p->ep->pid != p->pid) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "usb: %s token delivered to ep #%d which is %s\n",
+                      p->pid == USB_TOKEN_IN ? "IN" : "OUT", p->ep->nr,
+                      p->ep->pid == USB_TOKEN_IN ? "IN-only" : "OUT-only");
+        p->status = USB_RET_STALL;
+        return;
+    }
+
     /* Submitting a new packet clears halt */
     if (p->ep->halted) {
         assert(QTAILQ_EMPTY(&p->ep->queue));
