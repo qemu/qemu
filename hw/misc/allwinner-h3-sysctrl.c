@@ -86,9 +86,9 @@ static const MemoryRegionOps allwinner_h3_sysctrl_ops = {
     .impl.min_access_size = 4,
 };
 
-static void allwinner_h3_sysctrl_reset(DeviceState *dev)
+static void allwinner_h3_sysctrl_hold_reset(Object *obj, ResetType type)
 {
-    AwH3SysCtrlState *s = AW_H3_SYSCTRL(dev);
+    AwH3SysCtrlState *s = AW_H3_SYSCTRL(obj);
 
     /* Set default values for registers */
     s->regs[REG_INDEX(REG_VER)] = REG_VER_RST;
@@ -120,8 +120,9 @@ static void allwinner_h3_sysctrl_class_init(ObjectClass *klass,
                                             const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, allwinner_h3_sysctrl_reset);
+    rc->phases.hold = allwinner_h3_sysctrl_hold_reset;
     dc->vmsd = &allwinner_h3_sysctrl_vmstate;
 }
 
