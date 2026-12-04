@@ -16,10 +16,10 @@ from qemu_test.utils import image_pow2ceil_expand
 class OrangePiMachine(LinuxKernelTest):
 
     ASSET_DEB = Asset(
-        ('https://apt.armbian.com/pool/main/l/linux-6.6.44/'
-         'linux-image-current-sunxi_24.8.2_armhf__6.6.44-'
-         'S7213-D53de-P4ceb-C697eH5c21-HK01ba-V014b-B58e9-R448a.deb'),
-        'd960131bed01a8bf48882ff133a37826dfdce84138f9a82e0bea331ba795fe78')
+        ('https://apt.armbian.com/pool/main/l/linux-6.18.65/'
+         'linux-image-current-sunxi_26.11.4_armhf__6.18.65-'
+         'S4700-D7c7d-P2865-C70ca-H4b9e-HKff8b-V014b-Bdf9b-CVEfee3-R448a.deb'),
+        '2884801a24fa8da60b8ee07ec7650c1cc73571a4013c0bf4a986c136bd077715')
 
     ASSET_INITRD = Asset(
         ('https://github.com/groeck/linux-build-test/raw/'
@@ -50,8 +50,8 @@ class OrangePiMachine(LinuxKernelTest):
     def test_arm_orangepi(self):
         self.set_machine('orangepi-pc')
         kernel_path = self.archive_extract(
-            self.ASSET_DEB, member='boot/vmlinuz-6.6.44-current-sunxi')
-        dtb_path = ('usr/lib/linux-image-6.6.44-current-sunxi/' +
+            self.ASSET_DEB, member='boot/vmlinuz-6.18.65-current-sunxi')
+        dtb_path = ('usr/lib/linux-image-6.18.65-current-sunxi/' +
                     'sun8i-h3-orangepi-pc.dtb')
         dtb_path = self.archive_extract(self.ASSET_DEB, member=dtb_path)
 
@@ -69,8 +69,8 @@ class OrangePiMachine(LinuxKernelTest):
     def test_arm_orangepi_initrd(self):
         self.set_machine('orangepi-pc')
         kernel_path = self.archive_extract(
-            self.ASSET_DEB, member='boot/vmlinuz-6.6.44-current-sunxi')
-        dtb_path = ('usr/lib/linux-image-6.6.44-current-sunxi/' +
+            self.ASSET_DEB, member='boot/vmlinuz-6.18.65-current-sunxi')
+        dtb_path = ('usr/lib/linux-image-6.18.65-current-sunxi/' +
                     'sun8i-h3-orangepi-pc.dtb')
         dtb_path = self.archive_extract(self.ASSET_DEB, member=dtb_path)
         initrd_path = self.uncompress(self.ASSET_INITRD)
@@ -100,8 +100,8 @@ class OrangePiMachine(LinuxKernelTest):
         self.set_machine('orangepi-pc')
         self.require_netdev('user')
         kernel_path = self.archive_extract(
-            self.ASSET_DEB, member='boot/vmlinuz-6.6.44-current-sunxi')
-        dtb_path = ('usr/lib/linux-image-6.6.44-current-sunxi/' +
+            self.ASSET_DEB, member='boot/vmlinuz-6.18.65-current-sunxi')
+        dtb_path = ('usr/lib/linux-image-6.18.65-current-sunxi/' +
                     'sun8i-h3-orangepi-pc.dtb')
         dtb_path = self.archive_extract(self.ASSET_DEB, member=dtb_path)
         rootfs_path = self.uncompress(self.ASSET_ROOTFS)

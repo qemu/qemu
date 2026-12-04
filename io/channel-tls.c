@@ -462,14 +462,14 @@ static ssize_t qio_channel_tls_writev(QIOChannel *ioc,
      */
     while (tioc->corked) {
         ssize_t ret = qcrypto_tls_session_write_uncork(tioc->session, errp);
-        if (ret == QCRYPTO_TLS_SESSION_ERR_BLOCK) {
+        if (ret < 0) {
+            return -1;
+        } else if (ret == tioc->corked) {
             if (done) {
                 return done;
             } else {
                 return QIO_CHANNEL_ERR_BLOCK;
             }
-        } else if (ret < 0) {
-            return -1;
         }
         done += (tioc->corked - ret);
         tioc->corked = ret;
