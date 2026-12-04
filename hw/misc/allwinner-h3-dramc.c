@@ -249,9 +249,9 @@ static const MemoryRegionOps allwinner_h3_dramphy_ops = {
     .impl.min_access_size = 4,
 };
 
-static void allwinner_h3_dramc_reset(DeviceState *dev)
+static void allwinner_h3_dramc_hold_reset(Object *obj, ResetType type)
 {
-    AwH3DramCtlState *s = AW_H3_DRAMC(dev);
+    AwH3DramCtlState *s = AW_H3_DRAMC(obj);
 
     /* Set default values for registers */
     memset(&s->dramcom, 0, sizeof(s->dramcom));
@@ -334,8 +334,9 @@ static const VMStateDescription allwinner_h3_dramc_vmstate = {
 static void allwinner_h3_dramc_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, allwinner_h3_dramc_reset);
+    rc->phases.hold = allwinner_h3_dramc_hold_reset;
     dc->vmsd = &allwinner_h3_dramc_vmstate;
     dc->realize = allwinner_h3_dramc_realize;
     device_class_set_props(dc, allwinner_h3_dramc_properties);
