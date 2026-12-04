@@ -1753,7 +1753,7 @@ FeatureWordInfo feature_word_info[FEATURE_WORDS] = {
             NULL, NULL, NULL, NULL,
             NULL, NULL, NULL, NULL,
             "vmx-ept-2mb", "vmx-ept-1gb", NULL, NULL,
-            "vmx-invept", "vmx-eptad", "vmx-ept-advanced-exitinfo", NULL,
+            "vmx-invept", "vmx-eptad", "vmx-ept-advanced-exitinfo", "vmx-ept-sss",
             NULL, "vmx-invept-single-context", "vmx-invept-all-context", NULL,
             NULL, NULL, NULL, NULL,
             "vmx-invvpid", NULL, NULL, NULL,
@@ -2050,6 +2050,10 @@ static FeatureDep feature_dependencies[] = {
     {
         .from = { FEAT_7_1_EAX,             CPUID_7_1_EAX_FRED },
         .to = { FEAT_VMX_ENTRY_CTLS,        VMX_VM_ENTRY_LOAD_IA32_FRED },
+    },
+    {
+        .from = { FEAT_7_0_ECX,             CPUID_7_0_ECX_CET_SHSTK },
+        .to = { FEAT_VMX_EPT_VPID_CAPS,     MSR_VMX_EPT_SSS },
     },
 };
 
