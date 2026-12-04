@@ -339,6 +339,7 @@ static void set_cc_op_1(DisasContext *s, CCOp op, bool dirty)
     int dead;
 
     if (s->cc_op == op) {
+        s->cc_op_dirty &= dirty;
         return;
     }
 
