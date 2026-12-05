@@ -648,7 +648,6 @@ static void flash_erase(Flash *s, int offset, FlashCMD cmd)
     case DIE_ERASE:
         if (s->pi->die_cnt) {
             len = s->size / s->pi->die_cnt;
-            offset = offset & (~(len - 1));
         } else {
             qemu_log_mask(LOG_GUEST_ERROR, "M25P80: die erase is not supported"
                           " by device\n");
@@ -658,6 +657,9 @@ static void flash_erase(Flash *s, int offset, FlashCMD cmd)
     default:
         abort();
     }
+
+    assert(is_power_of_2(len));
+    offset = QEMU_ALIGN_DOWN(offset, len);
 
     trace_m25p80_flash_erase(s, offset, len);
 
