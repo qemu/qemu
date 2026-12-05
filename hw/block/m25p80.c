@@ -51,6 +51,7 @@ enum spi_flash_option_flags {
     EEPROM                 = BIT(2),
     HAS_SR_TB              = BIT(3),
     HAS_SR_BP3_BIT6        = BIT(4),
+    HAS_PAGE_SIZE_CFG      = BIT(5),
 };
 
 typedef struct FlashPartInfo {
@@ -313,8 +314,10 @@ static const FlashPartInfo known_devices[] = {
     { INFO("s25fl064k",   0xef4017,      0,  64 << 10, 128, ER_4K | ER_32K) },
 
     /* Spansion --  boot sectors support  */
-    { INFO6("s25fs512s",    0x010220, 0x4d0081, 256 << 10, 256, 0) },
-    { INFO6("s70fs01gs",    0x010221, 0x4d0081, 256 << 10, 512, 0) },
+    { INFO6("s25fs512s",    0x010220, 0x4d0081, 256 << 10, 256,
+            HAS_PAGE_SIZE_CFG) },
+    { INFO6("s70fs01gs",    0x010221, 0x4d0081, 256 << 10, 512,
+            HAS_PAGE_SIZE_CFG) },
 
     /* SST -- large erase sizes are "overlays", "sectors" are 4<< 10 */
     { INFO("sst25vf040b", 0xbf258d,      0,  64 << 10,   8, ER_4K),
@@ -1648,10 +1651,15 @@ static uint32_t m25p80_transfer8(SSIPeripheral *ss, uint32_t tx)
 
     switch (s->state) {
 
-    case STATE_PAGE_PROGRAM:
+    case STATE_PAGE_PROGRAM: {
+        uint32_t page_size = s->pi->page_size;
+
+        if (s->pi->flags & HAS_PAGE_SIZE_CFG) {
+            page_size <<= extract32(s->spansion_cr3nv, 4, 1);
+        }
         trace_m25p80_page_program(s, s->cur_addr, (uint8_t)tx);
         flash_write8(s, s->cur_addr, (uint8_t)tx);
-        if (s->cmd_in_progress != AAI_WP && s->pi->page_size == 1) {
+        if (s->cmd_in_progress != AAI_WP && page_size == 1) {
             s->state = STATE_IGNORING_DATA;
         } else {
             s->cur_addr = (s->cur_addr + 1) & (s->size - 1);
@@ -1668,6 +1676,7 @@ static uint32_t m25p80_transfer8(SSIPeripheral *ss, uint32_t tx)
         }
 
         break;
+    }
 
     case STATE_READ:
         r = s->storage[s->cur_addr];
