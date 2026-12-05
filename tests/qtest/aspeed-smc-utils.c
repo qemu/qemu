@@ -364,6 +364,7 @@ static void test_write_page(const AspeedSMCTestData *test_data,
 {
     uint32_t my_page_addr = test_data->page_addr;
     uint32_t some_page_addr = my_page_addr + FLASH_PAGE_SIZE;
+    uint32_t start_addr = my_page_addr + FLASH_PAGE_SIZE - 4;
     uint32_t page[FLASH_PAGE_SIZE / 4];
     int i;
 
@@ -373,10 +374,11 @@ static void test_write_page(const AspeedSMCTestData *test_data,
     flash_writeb(test_data, 0, EN_4BYTE_ADDR);
     flash_writeb(test_data, 0, WREN);
     flash_writeb(test_data, 0, PP);
-    flash_writel(test_data, 0, make_be32(my_page_addr));
+    flash_writel(test_data, 0, make_be32(start_addr));
 
-    /* Fill the page with its own addresses */
-    for (i = 0; i < FLASH_PAGE_SIZE / 4; i++) {
+    /* Fill the page with its own addresses, wrapping at the page boundary */
+    flash_writel(test_data, 0, make_be32(start_addr));
+    for (i = 0; i < FLASH_PAGE_SIZE / 4 - 1; i++) {
         flash_writel(test_data, 0, make_be32(my_page_addr + i * 4));
     }
     spi_ctrl_stop_user(test_data);
@@ -412,7 +414,7 @@ static void flash_write_addr(const AspeedSMCTestData *data, uint32_t addr,
 void aspeed_smc_test_page_program(const AspeedSMCTestData *data,
                                  uint32_t page_size, unsigned int addr_len)
 {
-    uint32_t offsets[] = { 0 };
+    uint32_t offsets[] = { 0, page_size - 1 };
 
     spi_conf(data, 1 << (CONF_ENABLE_W0 + data->cs));
     if (addr_len == 4) {
