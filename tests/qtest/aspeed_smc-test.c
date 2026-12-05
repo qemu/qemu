@@ -296,8 +296,49 @@ static void test_ast1040_evb(AspeedSMCTestData *data)
                         data, aspeed_smc_test_write_page_qor);
 }
 
+static void init_flash(AspeedSMCTestData *data, const char *model,
+                       uint32_t page_addr, const char *options)
+{
+    *data = (AspeedSMCTestData) {
+        .flash_base = 0x20000000,
+        .spi_base = 0x1E620000,
+        .page_addr = page_addr,
+    };
+    data->s = qtest_initf("-machine ast2500-evb,fmc-model=%s %s", model,
+                         options ?: "");
+}
+
+typedef struct FlashPageTestData {
+    const char *model;
+    uint32_t page_size;
+    unsigned int addr_len;
+    uint32_t page_addr;
+    const char *options;
+} FlashPageTestData;
+
+static void test_flash_page_program(const void *opaque)
+{
+    const FlashPageTestData *test = opaque;
+    AspeedSMCTestData data;
+
+    init_flash(&data, test->model, test->page_addr, test->options);
+    aspeed_smc_test_page_program(&data, test->page_size, test->addr_len);
+    qtest_quit(data.s);
+}
+
 int main(int argc, char **argv)
 {
+    static const FlashPageTestData page_program_models[] = {
+        /* Exercise four-byte addressing at 20 MiB */
+        { "s25fl512s", 512, 4, 0x1400000, NULL },
+        { "at25128a-nonjedec", 64, 2, 0x1000, NULL },
+        { "at26f004", 1, 3, 0x1000, NULL },
+        { "sst25vf040b", 1, 3, 0x1000, NULL },
+        { "s25fs512s", 256, 3, 0x1000,
+          "-global s25fs512s.spansion-cr3nv=0x2" },
+        { "s25fs512s", 512, 3, 0x1000,
+          "-global s25fs512s.spansion-cr3nv=0x12" },
+    };
     AspeedSMCTestData palmetto_data;
     AspeedSMCTestData ast2500_evb_data;
     AspeedSMCTestData ast2600_evb_data;
@@ -312,6 +353,14 @@ int main(int argc, char **argv)
     test_ast2600_evb(&ast2600_evb_data);
     test_ast1030_evb(&ast1030_evb_data);
     test_ast1040_evb(&ast1040_evb_data);
+
+    for (int i = 0; i < ARRAY_SIZE(page_program_models); i++) {
+        const FlashPageTestData *test = &page_program_models[i];
+        g_autofree char *path = g_strdup_printf("/m25p80/%s/page-program-%u",
+                                               test->model, test->page_size);
+
+        qtest_add_data_func(path, test, test_flash_page_program);
+    }
     ret = g_test_run();
 
     qtest_quit(palmetto_data.s);

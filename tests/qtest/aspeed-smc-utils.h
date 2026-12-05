@@ -76,6 +76,8 @@ void aspeed_smc_test_read_jedec(const void *data);
 void aspeed_smc_test_erase_sector(const void *data);
 void aspeed_smc_test_erase_all(const void *data);
 void aspeed_smc_test_write_page(const void *data);
+void aspeed_smc_test_page_program(const AspeedSMCTestData *data,
+                                 uint32_t page_size, unsigned int addr_len);
 void aspeed_smc_test_read_page_mem(const void *data);
 void aspeed_smc_test_write_page_mem(const void *data);
 void aspeed_smc_test_read_status_reg(const void *data);

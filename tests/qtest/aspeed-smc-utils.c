@@ -401,6 +401,72 @@ void aspeed_smc_test_write_page(const void *data)
     test_write_page(data, read_page);
 }
 
+static void flash_write_addr(const AspeedSMCTestData *data, uint32_t addr,
+                             unsigned int addr_len)
+{
+    for (int i = addr_len - 1; i >= 0; i--) {
+        flash_writeb(data, 0, addr >> (i * 8));
+    }
+}
+
+void aspeed_smc_test_page_program(const AspeedSMCTestData *data,
+                                 uint32_t page_size, unsigned int addr_len)
+{
+    uint32_t offsets[] = { 0 };
+
+    spi_conf(data, 1 << (CONF_ENABLE_W0 + data->cs));
+    if (addr_len == 4) {
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, EN_4BYTE_ADDR);
+        spi_ctrl_stop_user(data);
+    }
+
+    for (int test = 0; test < ARRAY_SIZE(offsets); test++) {
+        uint32_t addr = data->page_addr + test * page_size * 3;
+
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, WREN);
+        spi_ctrl_stop_user(data);
+
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, PP);
+        flash_write_addr(data, addr + offsets[test], addr_len);
+        for (uint32_t i = 0; i < page_size; i++) {
+            uint32_t offset = (offsets[test] + i) % page_size;
+
+            flash_writeb(data, 0, 0xa5 ^ offset);
+        }
+        if (page_size == 1) {
+            /* Extra bytes must not modify the byte or its neighbours */
+            flash_writeb(data, 0, 0);
+            flash_writeb(data, 0, 0);
+        }
+        spi_ctrl_stop_user(data);
+
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, READ);
+        flash_write_addr(data, addr, addr_len);
+        for (uint32_t i = 0; i < page_size; i++) {
+            g_assert_cmphex(flash_readb(data, 0), ==, (uint8_t)(0xa5 ^ i));
+        }
+        for (uint32_t i = 0; i < page_size; i++) {
+            g_assert_cmphex(flash_readb(data, 0), ==, 0xff);
+        }
+        spi_ctrl_stop_user(data);
+
+        if (addr_len == 4 && addr >= 0x1000000) {
+            /* Catch truncation to a 24-bit address */
+            spi_ctrl_start_user(data);
+            flash_writeb(data, 0, READ);
+            flash_write_addr(data, addr & 0xffffff, addr_len);
+            for (uint32_t i = 0; i < page_size; i++) {
+                g_assert_cmphex(flash_readb(data, 0), ==, 0xff);
+            }
+            spi_ctrl_stop_user(data);
+        }
+    }
+}
+
 static void test_read_page_mem(const AspeedSMCTestData *test_data,
                                read_page_mem_fn reader)
 {
