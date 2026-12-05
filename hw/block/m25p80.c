@@ -1659,10 +1659,13 @@ static uint32_t m25p80_transfer8(SSIPeripheral *ss, uint32_t tx)
         }
         trace_m25p80_page_program(s, s->cur_addr, (uint8_t)tx);
         flash_write8(s, s->cur_addr, (uint8_t)tx);
-        if (s->cmd_in_progress != AAI_WP && page_size == 1) {
+        if (s->cmd_in_progress == AAI_WP) {
+            s->cur_addr = (s->cur_addr + 1) & (s->size - 1);
+        } else if (page_size == 1) {
             s->state = STATE_IGNORING_DATA;
         } else {
-            s->cur_addr = (s->cur_addr + 1) & (s->size - 1);
+            s->cur_addr = (s->cur_addr & ~(page_size - 1)) |
+                         ((s->cur_addr + 1) & (page_size - 1));
         }
 
         if (get_man(s) == MAN_SST && s->aai_enable && s->cur_addr == 0) {
