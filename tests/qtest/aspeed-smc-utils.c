@@ -261,6 +261,7 @@ void aspeed_smc_test_erase_sector(const void *data)
 {
     const AspeedSMCTestData *test_data = (const AspeedSMCTestData *)data;
     uint32_t some_page_addr = test_data->page_addr;
+    uint32_t next_sector_addr = some_page_addr + 65536;
     uint32_t page[FLASH_PAGE_SIZE / 4];
     int i;
 
@@ -293,11 +294,19 @@ void aspeed_smc_test_erase_sector(const void *data)
         g_assert_cmphex(page[i], ==, some_page_addr + i * 4);
     }
 
+    /* Mark the first byte outside the sector to check that it is preserved */
+    spi_ctrl_start_user(test_data);
+    flash_writeb(test_data, 0, WREN);
+    flash_writeb(test_data, 0, PP);
+    flash_writel(test_data, 0, make_be32(next_sector_addr));
+    flash_writeb(test_data, 0, 0);
+    spi_ctrl_stop_user(test_data);
+
     spi_ctrl_start_user(test_data);
     flash_writeb(test_data, 0, WREN);
     flash_writeb(test_data, 0, EN_4BYTE_ADDR);
     flash_writeb(test_data, 0, ERASE_SECTOR);
-    flash_writel(test_data, 0, make_be32(some_page_addr));
+    flash_writel(test_data, 0, make_be32(some_page_addr + 1));
     spi_ctrl_stop_user(test_data);
 
     /* Check the page is erased */
@@ -305,6 +314,9 @@ void aspeed_smc_test_erase_sector(const void *data)
     for (i = 0; i < FLASH_PAGE_SIZE / 4; i++) {
         g_assert_cmphex(page[i], ==, 0xffffffff);
     }
+
+    read_page(test_data, next_sector_addr, page);
+    g_assert_cmphex(page[0], ==, 0x00ffffff);
 
     flash_reset(test_data);
 }
