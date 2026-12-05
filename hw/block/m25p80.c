@@ -184,7 +184,8 @@ static const FlashPartInfo known_devices[] = {
     { INFO("at25df321a",  0x1f4701,      0,  64 << 10,  64, ER_4K) },
     { INFO("at25df641",   0x1f4800,      0,  64 << 10, 128, ER_4K) },
 
-    { INFO("at26f004",    0x1f0400,      0,  64 << 10,   8, ER_4K) },
+    { INFO("at26f004",    0x1f0400,      0,  64 << 10,   8, ER_4K),
+      .page_size = 1 },
     { INFO("at26df081a",  0x1f4501,      0,  64 << 10,  16, ER_4K) },
     { INFO("at26df161a",  0x1f4601,      0,  64 << 10,  32, ER_4K) },
     { INFO("at26df321",   0x1f4700,      0,  64 << 10,  64, ER_4K) },
@@ -316,15 +317,24 @@ static const FlashPartInfo known_devices[] = {
     { INFO6("s70fs01gs",    0x010221, 0x4d0081, 256 << 10, 512, 0) },
 
     /* SST -- large erase sizes are "overlays", "sectors" are 4<< 10 */
-    { INFO("sst25vf040b", 0xbf258d,      0,  64 << 10,   8, ER_4K) },
-    { INFO("sst25vf080b", 0xbf258e,      0,  64 << 10,  16, ER_4K) },
-    { INFO("sst25vf016b", 0xbf2541,      0,  64 << 10,  32, ER_4K) },
-    { INFO("sst25vf032b", 0xbf254a,      0,  64 << 10,  64, ER_4K) },
-    { INFO("sst25wf512",  0xbf2501,      0,  64 << 10,   1, ER_4K) },
-    { INFO("sst25wf010",  0xbf2502,      0,  64 << 10,   2, ER_4K) },
-    { INFO("sst25wf020",  0xbf2503,      0,  64 << 10,   4, ER_4K) },
-    { INFO("sst25wf040",  0xbf2504,      0,  64 << 10,   8, ER_4K) },
-    { INFO("sst25wf080",  0xbf2505,      0,  64 << 10,  16, ER_4K) },
+    { INFO("sst25vf040b", 0xbf258d,      0,  64 << 10,   8, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25vf080b", 0xbf258e,      0,  64 << 10,  16, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25vf016b", 0xbf2541,      0,  64 << 10,  32, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25vf032b", 0xbf254a,      0,  64 << 10,  64, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf512",  0xbf2501,      0,  64 << 10,   1, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf010",  0xbf2502,      0,  64 << 10,   2, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf020",  0xbf2503,      0,  64 << 10,   4, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf040",  0xbf2504,      0,  64 << 10,   8, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf080",  0xbf2505,      0,  64 << 10,  16, ER_4K),
+      .page_size = 1 },
 
     /* ST Microelectronics -- newer production may have feature updates */
     { INFO("m25p05",      0x202010,      0,  32 << 10,   2, 0) },
@@ -467,6 +477,7 @@ typedef enum {
     STATE_COLLECTING_VAR_LEN_DATA,
     STATE_READING_DATA,
     STATE_READING_SFDP,
+    STATE_IGNORING_DATA,
 } CMDState;
 
 typedef enum {
@@ -1611,7 +1622,8 @@ static int m25p80_cs(SSIPeripheral *ss, bool select)
             complete_collecting_data(s);
         }
         /* Deassert WEL at the end of a non-AAI page program */
-        if (s->state == STATE_PAGE_PROGRAM && !s->aai_enable) {
+        if ((s->state == STATE_PAGE_PROGRAM ||
+             s->state == STATE_IGNORING_DATA) && !s->aai_enable) {
             s->write_enable = false;
         }
         s->len = 0;
@@ -1639,7 +1651,11 @@ static uint32_t m25p80_transfer8(SSIPeripheral *ss, uint32_t tx)
     case STATE_PAGE_PROGRAM:
         trace_m25p80_page_program(s, s->cur_addr, (uint8_t)tx);
         flash_write8(s, s->cur_addr, (uint8_t)tx);
-        s->cur_addr = (s->cur_addr + 1) & (s->size - 1);
+        if (s->cmd_in_progress != AAI_WP && s->pi->page_size == 1) {
+            s->state = STATE_IGNORING_DATA;
+        } else {
+            s->cur_addr = (s->cur_addr + 1) & (s->size - 1);
+        }
 
         if (get_man(s) == MAN_SST && s->aai_enable && s->cur_addr == 0) {
             /*
@@ -1707,6 +1723,9 @@ static uint32_t m25p80_transfer8(SSIPeripheral *ss, uint32_t tx)
         r = s->pi->sfdp_read(s->cur_addr);
         trace_m25p80_read_sfdp(s, s->cur_addr, (uint8_t)r);
         s->cur_addr = (s->cur_addr + 1) & (M25P80_SFDP_MAX_SIZE - 1);
+        break;
+
+    case STATE_IGNORING_DATA:
         break;
 
     default:
