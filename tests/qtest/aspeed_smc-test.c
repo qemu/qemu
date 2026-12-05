@@ -308,6 +308,15 @@ static void init_flash(AspeedSMCTestData *data, const char *model,
                          options ?: "");
 }
 
+static void test_flash_aai(void)
+{
+    AspeedSMCTestData data;
+
+    init_flash(&data, "sst25vf040b", 0x1000, NULL);
+    aspeed_smc_test_aai_program(&data);
+    qtest_quit(data.s);
+}
+
 typedef struct FlashPageTestData {
     const char *model;
     uint32_t page_size;
@@ -354,6 +363,7 @@ int main(int argc, char **argv)
     test_ast1030_evb(&ast1030_evb_data);
     test_ast1040_evb(&ast1040_evb_data);
 
+    qtest_add_func("/m25p80/sst25vf040b/aai", test_flash_aai);
     for (int i = 0; i < ARRAY_SIZE(page_program_models); i++) {
         const FlashPageTestData *test = &page_program_models[i];
         g_autofree char *path = g_strdup_printf("/m25p80/%s/page-program-%u",

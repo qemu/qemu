@@ -49,6 +49,7 @@ enum {
     DOR = 0x3b,
     QOR = 0x6b,
     PP = 0x02,
+    AAI_WP = 0xad,
     WRSR = 0x1,
     WREN = 0x6,
     SRWD = 0x80,
@@ -78,6 +79,7 @@ void aspeed_smc_test_erase_all(const void *data);
 void aspeed_smc_test_write_page(const void *data);
 void aspeed_smc_test_page_program(const AspeedSMCTestData *data,
                                  uint32_t page_size, unsigned int addr_len);
+void aspeed_smc_test_aai_program(const AspeedSMCTestData *data);
 void aspeed_smc_test_read_page_mem(const void *data);
 void aspeed_smc_test_write_page_mem(const void *data);
 void aspeed_smc_test_read_status_reg(const void *data);

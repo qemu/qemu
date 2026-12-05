@@ -467,6 +467,41 @@ void aspeed_smc_test_page_program(const AspeedSMCTestData *data,
     }
 }
 
+void aspeed_smc_test_aai_program(const AspeedSMCTestData *data)
+{
+    const uint8_t expected[] = { 0xff, 0x12, 0x34, 0x56, 0x78, 0xff };
+    uint32_t addr = data->page_addr + 0xfe;
+
+    spi_conf(data, 1 << (CONF_ENABLE_W0 + data->cs));
+
+    spi_ctrl_start_user(data);
+    flash_writeb(data, 0, WREN);
+    spi_ctrl_stop_user(data);
+
+    for (int word = 0; word < 2; word++) {
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, AAI_WP);
+        if (word == 0) {
+            flash_write_addr(data, addr, 3);
+        }
+        flash_writeb(data, 0, expected[1 + word * 2]);
+        flash_writeb(data, 0, expected[2 + word * 2]);
+        spi_ctrl_stop_user(data);
+    }
+
+    spi_ctrl_start_user(data);
+    flash_writeb(data, 0, WRDI);
+    spi_ctrl_stop_user(data);
+
+    spi_ctrl_start_user(data);
+    flash_writeb(data, 0, READ);
+    flash_write_addr(data, addr - 1, 3);
+    for (int i = 0; i < ARRAY_SIZE(expected); i++) {
+        g_assert_cmphex(flash_readb(data, 0), ==, expected[i]);
+    }
+    spi_ctrl_stop_user(data);
+}
+
 static void test_read_page_mem(const AspeedSMCTestData *test_data,
                                read_page_mem_fn reader)
 {
