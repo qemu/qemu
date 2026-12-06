@@ -240,7 +240,7 @@ static abi_long gcs_alloc(abi_ulong hint, abi_ulong size)
 static abi_ulong gcs_new_stack(TaskState *ts)
 {
     /* Use guest_stack_size as a proxy for RLIMIT_STACK. */
-    abi_ulong size = MIN(MAX(guest_stack_size / 2, TARGET_PAGE_SIZE), 2 * GiB);
+    abi_ulong size = CLAMP(guest_stack_size / 2, TARGET_PAGE_SIZE, 2 * GiB);
     abi_ulong base = gcs_alloc(0, size);
 
     if (base == -1) {
