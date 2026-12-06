@@ -21,7 +21,7 @@ const char *get_elf_platform(CPUState *cs)
     static const char elf_platform[4][5] = { "i386", "i486", "i586", "i686" };
     int family = object_property_get_int(OBJECT(cs), "family", NULL);
 
-    family = MAX(MIN(family, 6), 3);
+    family = CLAMP(family, 3, 6);
     return elf_platform[family - 3];
 }
 
