@@ -6,22 +6,23 @@ tests += tcg_tests['multiarch-linux-user']['tests']
 
 test_3dnow_h = custom_target('test_3dnow_h',
                              command: [files('../i386/test-mmx.py'),
-                                       files('../i386/x86.csv'),
+                                       files('../i386/insn.json'),
                                        '@OUTPUT@',
-                                       '3DNOW'],
+                                       '3DNOW', '3DNOW_EXT'],
                              output: 'test-3dnow.h')
 
 test_avx_h = custom_target('test_avx_h',
                            command: [files('../i386/test-avx.py'),
-                                     files('../i386/x86.csv'),
+                                     files('../i386/insn.json'),
                                      '@OUTPUT@'],
                            output: 'test-avx.h')
 
 test_mmx_h = custom_target('test_mmx_h',
                            command: [files('../i386/test-mmx.py'),
-                                     files('../i386/x86.csv'),
+                                     files('../i386/insn.json'),
                                      '@OUTPUT@',
-                                     'MMX', 'SSE', 'SSE2', 'SSE3', 'SSSE3'],
+                                     'PENTIUMMMX', 'SSE', 'SSE2', 'SSE2MMX', 'SSE3',
+                                     'SSSE3', 'SSSE3MMX'],
                            output: 'test-mmx.h')
 
 tests += {
