@@ -9,8 +9,8 @@ from aspeed import AspeedTest
 
 class RainierMachine(AspeedTest):
 
-    ASSET_RAINIER_EMMC = Asset('https://kaod.org/qemu/aspeed/rainier/mmc-p10bmc-20240617.qcow2',
-                               'd523fb478d2b84d5adc5658d08502bc64b1486955683814f89c6137518acd90b')
+    ASSET_RAINIER_EMMC = Asset('https://kaod.org/qemu/aspeed/rainier/mmc-p10bmc-20260304.qcow2',
+                               'af4b0946458cf93f9167c143c062bb8b4a6d9f2c64d1f55c31c6653f8a4d6e4d')
 
     def test_arm_aspeed_emmc_boot(self):
         self.set_machine('rainier-bmc')
