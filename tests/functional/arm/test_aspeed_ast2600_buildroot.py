@@ -18,8 +18,8 @@ class AST2600Machine(AspeedTest):
 
     ASSET_BR2_202511_AST2600_FLASH = Asset(
         ('https://github.com/legoater/qemu-aspeed-boot/raw/master/'
-         'images/ast2600-evb/buildroot-2025.11/flash.img'),
-        'c64a0755501393d570ca318e326e1e9f8372edc5a6452cdccc3649bc9fd2c138')
+         'images/ast2600-evb/buildroot-2026.11/flash.img'),
+        '5cc41014ec0bceb4c77b0f1dae24a9d1ed30826c5ee5391f3f78159ae05ba102')
 
     def test_arm_ast2600_evb_buildroot(self):
         self.set_machine('ast2600-evb')
