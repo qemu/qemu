@@ -152,11 +152,9 @@ static gboolean net_stream_send(QIOChannel *ioc,
     const char *buf;
 
     size = qio_channel_read(s->ioc, buf1, sizeof(buf1), NULL);
-    if (size < 0) {
-        if (errno != EWOULDBLOCK) {
-            goto eoc;
-        }
-    } else if (size == 0) {
+    if (size == QIO_CHANNEL_ERR_BLOCK) {
+        return G_SOURCE_CONTINUE;
+    } else if (size <= 0) {
         /* end of connection */
     eoc:
         s->ioc_read_tag = 0;
