@@ -30,6 +30,10 @@ config USB_EHCI_PCI
     default y if PCI_DEVICES
     select USB_EHCI
 
+config USB_EHCI_PCI_ASPEED
+    bool
+    select USB_EHCI_PCI
+
 config USB_EHCI_SYSBUS
     bool
     select USB_EHCI
