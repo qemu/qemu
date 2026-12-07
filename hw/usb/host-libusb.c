@@ -954,6 +954,17 @@ static void usb_host_ep_update(USBHostDevice *s)
     }
 }
 
+static void usb_host_reset_state(USBDevice *udev)
+{
+    int i;
+
+    for (i = 0; i < USB_MAX_INTERFACES; i++) {
+        udev->altsetting[i] = 0;
+    }
+    udev->ninterfaces = 0;
+    udev->configuration = 0;
+}
+
 static int usb_host_open(USBHostDevice *s, libusb_device *dev, int hostfd)
 {
     USBDevice *udev = USB_DEVICE(s);
@@ -1005,6 +1016,7 @@ static int usb_host_open(USBHostDevice *s, libusb_device *dev, int hostfd)
     libusb_get_device_descriptor(dev, &s->ddesc);
     usb_host_get_port(s->dev, s->port, sizeof(s->port));
 
+    usb_host_reset_state(udev);
     usb_ep_init(udev);
     usb_host_ep_update(s);
 
@@ -1363,11 +1375,7 @@ static int usb_host_claim_interfaces(USBHostDevice *s, int configuration)
     g_autoptr(libusb_config_descriptor) conf = NULL;
     int rc, i, claimed;
 
-    for (i = 0; i < USB_MAX_INTERFACES; i++) {
-        udev->altsetting[i] = 0;
-    }
-    udev->ninterfaces   = 0;
-    udev->configuration = 0;
+    usb_host_reset_state(udev);
 
     usb_host_detach_kernel(s);
 
