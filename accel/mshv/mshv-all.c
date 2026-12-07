@@ -513,7 +513,7 @@ static int mshv_init_vcpu(CPUState *cpu)
 
     ret = mshv_create_vcpu(vm_fd, vp_index, &cpu->accel->cpufd);
     if (ret < 0) {
-        return -1;
+        return ret;
     }
 
     mshv_arch_init_vcpu(cpu);

@@ -2239,8 +2239,9 @@ int mshv_create_vcpu(int vm_fd, uint8_t vp_index, int *cpu_fd)
     };
     ret = ioctl(vm_fd, MSHV_CREATE_VP, &vp_arg);
     if (ret < 0) {
-        error_report("failed to create mshv vcpu: %s", strerror(errno));
-        return -1;
+        ret = -errno;
+        error_report("failed to create mshv vcpu: %s", strerror(-ret));
+        return ret;
     }
 
     *cpu_fd = ret;
