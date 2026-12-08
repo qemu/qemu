@@ -23,7 +23,6 @@
 #include "hw/arm/omap.h"
 #include "hw/core/irq.h"
 #include "hw/dma/soc_dma.h"
-#include "system/physmem.h"
 
 struct omap_dma_channel_s {
     /* transfer data */
@@ -347,13 +346,17 @@ static void omap_dma_transfer_generic(struct soc_dma_ch_s *dma)
     do {
         /* Transfer a single element */
         /* FIXME: check the endianness */
-        if (!ch->constant_fill)
-            physical_memory_read(a->src, value, ch->data_type);
-        else
+        if (!ch->constant_fill) {
+            address_space_read(&dma->dma->as, a->src, MEMTXATTRS_UNSPECIFIED,
+                               value, ch->data_type);
+        } else {
             *(uint32_t *) value = ch->color;
+        }
 
-        if (!ch->transparent_copy || *(uint32_t *) value != ch->color)
-            physical_memory_write(a->dest, value, ch->data_type);
+        if (!ch->transparent_copy || *(uint32_t *) value != ch->color) {
+            address_space_write(&dma->dma->as, a->dest, MEMTXATTRS_UNSPECIFIED,
+                                value, ch->data_type);
+        }
 
         a->src += a->elem_delta[0];
         a->dest += a->elem_delta[1];
@@ -1110,7 +1113,7 @@ struct soc_dma_s *omap_dma_init(hwaddr base, qemu_irq *irqs,
     s->lcd_ch.mpu = mpu;
     s->chans = 9;
 
-    s->dma = soc_dma_init(9);
+    s->dma = soc_dma_init(9, sysmem);
     s->dma->freq = omap_clk_getrate(clk);
     s->dma->transfer_fn = omap_dma_transfer_generic;
     s->dma->setup_fn = omap_dma_transfer_setup;

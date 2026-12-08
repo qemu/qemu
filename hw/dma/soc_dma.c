@@ -21,7 +21,6 @@
 #include "qemu/error-report.h"
 #include "qemu/timer.h"
 #include "qemu/log.h"
-#include "system/physmem.h"
 #include "hw/dma/soc_dma.h"
 
 static void transfer_mem2mem(struct soc_dma_ch_s *ch)
@@ -43,7 +42,8 @@ static void transfer_mem2mem(struct soc_dma_ch_s *ch)
     void *srcmem, *dstmem;
     hwaddr xferlen = 0;
 
-    srcmem = physical_memory_map(srcaddr, &srclen, false);
+    srcmem = address_space_map(&ch->dma->as, srcaddr, &srclen, false,
+                               MEMTXATTRS_UNSPECIFIED);
     if (!srcmem) {
         qemu_log_mask(LOG_GUEST_ERROR,
                       "soc_dma mem2mem transfer: could not map source; "
@@ -51,7 +51,8 @@ static void transfer_mem2mem(struct soc_dma_ch_s *ch)
         return;
     }
 
-    dstmem = physical_memory_map(dstaddr, &dstlen, true);
+    dstmem = address_space_map(&ch->dma->as, dstaddr, &dstlen, true,
+                               MEMTXATTRS_UNSPECIFIED);
     if (!dstmem) {
         qemu_log_mask(LOG_GUEST_ERROR,
                       "soc_dma mem2mem transfer: could not map destination; "
@@ -69,9 +70,9 @@ static void transfer_mem2mem(struct soc_dma_ch_s *ch)
 
     memmove(dstmem, srcmem, xferlen);
 
-    physical_memory_unmap(dstmem, dstlen, true, xferlen);
+    address_space_unmap(&ch->dma->as, dstmem, dstlen, true, xferlen);
 unmap_src:
-    physical_memory_unmap(srcmem, srclen, false, xferlen);
+    address_space_unmap(&ch->dma->as, srcmem, srclen, false, xferlen);
 }
 
 struct dma_s {
@@ -222,13 +223,14 @@ void soc_dma_reset(struct soc_dma_s *soc)
 }
 
 /* TODO: take a functional-clock argument */
-struct soc_dma_s *soc_dma_init(int n)
+struct soc_dma_s *soc_dma_init(int n, MemoryRegion *memory)
 {
     int i;
     struct dma_s *s = g_malloc0(sizeof(*s) + n * sizeof(*s->ch));
 
     s->chnum = n;
     s->soc.ch = s->ch;
+    address_space_init(&s->soc.as, memory, "soc-dma");
     for (i = 0; i < n; i ++) {
         s->ch[i].dma = &s->soc;
         s->ch[i].num = i;
