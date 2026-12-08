@@ -18,6 +18,7 @@
 #include "qemu/main-loop.h"
 #include "qemu/module.h"
 #include "qemu/range.h"
+#include "qemu/timer.h"
 #include "qapi/error.h"
 #include "qapi/visitor.h"
 #include <sys/ioctl.h>
@@ -1352,6 +1353,123 @@ out:
     vfio_pci_write_config(pdev, PCI_COMMAND, 0, 2);
 
     return ret;
+}
+
+#define NVIDIA_GB202_BAR_FIREWALL 0x2b8
+#define NVIDIA_GB202_BAR_BLOCKED BIT(24)
+#define NVIDIA_GB202_FSP_STATUS 0xad00bc
+#define NVIDIA_GB202_FSP_READY 0xff
+
+static int vfio_gb202_poll(VFIODevice *vbasedev, uint8_t region, off_t offset,
+                           uint32_t mask, uint32_t expected, int64_t deadline)
+{
+    for (;;) {
+        int64_t remaining;
+        uint32_t value;
+        int ret;
+
+        ret = vbasedev->io_ops->region_read(vbasedev, region, offset,
+                                            sizeof(value), &value);
+
+        if (ret != sizeof(value)) {
+            return ret < 0 ? ret : -EIO;
+        }
+
+        if ((le32_to_cpu(value) & mask) == expected) {
+            return 0;
+        }
+
+        remaining = deadline - qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
+
+        if (remaining <= 0) {
+            return -ETIMEDOUT;
+        }
+
+        g_usleep(MIN(remaining, 10) * 1000);
+    }
+}
+
+void vfio_pci_gb202_wait_ready(VFIOPCIDevice *vdev)
+{
+    VFIODevice *vbasedev = &vdev->vbasedev;
+    VFIORegion *bar0 = &vdev->bars[0].region;
+    int64_t deadline;
+    uint8_t orig_cmd, cmd;
+    bool restore_decode = false;
+    int ret;
+
+    if (!vfio_pci_is(vdev, PCI_VENDOR_ID_NVIDIA, 0x2b85) || vbasedev->mdev) {
+        return;
+    }
+
+    if (vdev->config_size < NVIDIA_GB202_BAR_FIREWALL + sizeof(uint32_t)) {
+        error_report("vfio %s: config space too small", vbasedev->name);
+        return;
+    }
+
+    if (vdev->bars[0].ioport || !(bar0->flags & VFIO_REGION_INFO_FLAG_READ)) {
+        error_report("vfio %s: BAR0 not readable MMIO", vbasedev->name);
+        return;
+    }
+
+    if (bar0->size < NVIDIA_GB202_FSP_STATUS + sizeof(uint32_t)) {
+        error_report("vfio %s: BAR0 too small", vbasedev->name);
+        return;
+    }
+
+    deadline = qemu_clock_get_ms(QEMU_CLOCK_REALTIME) + 5000;
+    ret = vfio_gb202_poll(vbasedev, VFIO_PCI_CONFIG_REGION_INDEX,
+                          NVIDIA_GB202_BAR_FIREWALL, NVIDIA_GB202_BAR_BLOCKED,
+                          0, deadline);
+
+    if (ret) {
+        goto out;
+    }
+
+    ret = vfio_pci_config_space_read(vdev, PCI_COMMAND, sizeof(orig_cmd),
+                                     &orig_cmd);
+
+    if (ret != sizeof(orig_cmd)) {
+        ret = ret < 0 ? ret : -EIO;
+        goto out;
+    }
+
+    if (!(orig_cmd & PCI_COMMAND_MEMORY)) {
+        cmd = orig_cmd | PCI_COMMAND_MEMORY;
+        ret = vfio_pci_config_space_write(vdev, PCI_COMMAND, sizeof(cmd), &cmd);
+
+        if (ret != sizeof(cmd)) {
+            ret = ret < 0 ? ret : -EIO;
+            goto out;
+        }
+
+        restore_decode = true;
+    }
+
+    ret = vfio_gb202_poll(vbasedev, VFIO_PCI_BAR0_REGION_INDEX,
+                          NVIDIA_GB202_FSP_STATUS, UINT32_MAX,
+                          NVIDIA_GB202_FSP_READY, deadline);
+
+out:
+    if (restore_decode) {
+        int restore_ret;
+
+        restore_ret = vfio_pci_config_space_write(vdev, PCI_COMMAND,
+                                                  sizeof(orig_cmd), &orig_cmd);
+
+        if (restore_ret != sizeof(orig_cmd)) {
+            restore_ret = restore_ret < 0 ? restore_ret : -EIO;
+            error_report("vfio %s: failed to restore PCI memory decode: %s",
+                         vbasedev->name, strerror(-restore_ret));
+        }
+    }
+
+    if (ret) {
+        error_report("vfio %s: GB202 FSP readiness wait failed: %s",
+                     vbasedev->name, strerror(-ret));
+    }
+
+    trace_vfio_quirk_nvidia_gb202_reset(vbasedev->name, ret);
 }
 
 void vfio_setup_resetfn_quirk(VFIOPCIDevice *vdev)

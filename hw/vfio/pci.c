@@ -1270,6 +1270,16 @@ post_reset:
     vfio_pci_post_reset(vdev);
 }
 
+static void vfio_pci_reset_exit(Object *obj, ResetType type)
+{
+    VFIOPCIDevice *vdev = VFIO_PCI_DEVICE(obj);
+
+    if (!vdev->no_nvidia_fsp_wait && !cpr_is_incoming() &&
+        vfio_is_base_display(vdev)) {
+        vfio_pci_gb202_wait_ready(vdev);
+    }
+}
+
 static void vfio_pci_init(Object *obj)
 {
     PCIDevice *pci_dev = PCI_DEVICE(obj);
@@ -1368,6 +1378,8 @@ static const Property vfio_pci_properties[] = {
     DEFINE_PROP_BOOL("migration-events", VFIOPCIDevice,
                      vbasedev.migration_events, false),
     DEFINE_PROP_BOOL("x-no-mmap", VFIOPCIDevice, vbasedev.no_mmap, false),
+    DEFINE_PROP_BOOL("x-no-nvidia-fsp-wait", VFIOPCIDevice,
+                     no_nvidia_fsp_wait, false),
     DEFINE_PROP_BOOL("x-balloon-allowed", VFIOPCIDevice,
                      vbasedev.ram_block_discard_allowed, false),
     DEFINE_PROP_BOOL("x-no-kvm-intx", VFIOPCIDevice, no_kvm_intx, false),
@@ -1414,6 +1426,7 @@ static void vfio_pci_class_init(ObjectClass *klass, const void *data)
     ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     rc->phases.hold = vfio_pci_reset_hold;
+    rc->phases.exit = vfio_pci_reset_exit;
     device_class_set_props(dc, vfio_pci_properties);
     object_class_property_add_str(klass, "fd", NULL, vfio_pci_set_fd);
     dc->vmsd = &vfio_cpr_pci_vmstate;
@@ -1567,6 +1580,9 @@ static void vfio_pci_class_init(ObjectClass *klass, const void *data)
                                           "host kernel reports ATS as unavailable for this device. "
                                           "'auto' masks ATS only when the host kernel reports "
                                           "ATS as unavailable");
+    object_class_property_set_description(klass, /* 12.0 */
+                                          "x-no-nvidia-fsp-wait",
+                                          "Disable waiting for NVIDIA GB202 FSP firmware readiness after reset");
 }
 
 static const TypeInfo vfio_pci_info = {
