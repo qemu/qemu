@@ -633,23 +633,23 @@ struct rc4030DMAState {
 
 void rc4030_dma_read(void *dma, uint8_t *buf, int len)
 {
-    rc4030_dma s = dma;
+    Rc4030Dma s = dma;
     rc4030_do_dma(s->opaque, s->n, buf, len, false);
 }
 
 void rc4030_dma_write(void *dma, uint8_t *buf, int len)
 {
-    rc4030_dma s = dma;
+    Rc4030Dma s = dma;
     rc4030_do_dma(s->opaque, s->n, buf, len, true);
 }
 
-static rc4030_dma *rc4030_allocate_dmas(void *opaque, int n)
+static Rc4030Dma *rc4030_allocate_dmas(void *opaque, int n)
 {
-    rc4030_dma *s;
+    Rc4030Dma *s;
     struct rc4030DMAState *p;
     int i;
 
-    s = g_new0(rc4030_dma, n);
+    s = g_new0(Rc4030Dma, n);
     p = g_new0(struct rc4030DMAState, n);
     for (i = 0; i < n; i++) {
         p->opaque = opaque;
@@ -746,7 +746,7 @@ static void rc4030_register_types(void)
 
 type_init(rc4030_register_types)
 
-DeviceState *rc4030_init(rc4030_dma **dmas, IOMMUMemoryRegion **dma_mr)
+DeviceState *rc4030_init(Rc4030Dma **dmas, IOMMUMemoryRegion **dma_mr)
 {
     DeviceState *dev;
 

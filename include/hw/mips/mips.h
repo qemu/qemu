@@ -13,10 +13,10 @@
 PCIBus *bonito_init(qemu_irq *pic);
 
 /* rc4030.c */
-typedef struct rc4030DMAState *rc4030_dma;
+typedef struct rc4030DMAState *Rc4030Dma;
 void rc4030_dma_read(void *dma, uint8_t *buf, int len);
 void rc4030_dma_write(void *dma, uint8_t *buf, int len);
 
-DeviceState *rc4030_init(rc4030_dma **dmas, IOMMUMemoryRegion **dma_mr);
+DeviceState *rc4030_init(Rc4030Dma **dmas, IOMMUMemoryRegion **dma_mr);
 
 #endif

@@ -172,7 +172,7 @@ static void mips_jazz_init(MachineState *machine,
     MIPSCPUClass *mcc;
     CPUMIPSState *env;
     qemu_irq *i8259;
-    rc4030_dma *dmas;
+    Rc4030Dma *dmas;
     IOMMUMemoryRegion *rc4030_dma_mr;
     MemoryRegion *isa_mem = g_new(MemoryRegion, 1);
     MemoryRegion *isa_io = g_new(MemoryRegion, 1);
