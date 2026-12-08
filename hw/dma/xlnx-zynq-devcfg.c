@@ -25,6 +25,8 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "hw/core/qdev-properties.h"
 #include "hw/dma/xlnx-zynq-devcfg.h"
 #include "hw/core/irq.h"
 #include "migration/vmstate.h"
@@ -405,7 +407,12 @@ static void xlnx_zynq_devcfg_realize(DeviceState *dev, Error **errp)
 {
     XlnxZynqDevcfg *s = XLNX_ZYNQ_DEVCFG(dev);
 
-    address_space_init(&s->dma_as, get_system_memory(), "xlnx-zynq-devcfg");
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
+    address_space_init(&s->dma_as, s->dma_mr, "xlnx-zynq-devcfg");
 }
 
 static void xlnx_zynq_devcfg_unrealize(DeviceState *dev)
@@ -415,11 +422,17 @@ static void xlnx_zynq_devcfg_unrealize(DeviceState *dev)
     address_space_destroy(&s->dma_as);
 }
 
+static const Property xlnx_zynq_devcfg_properties[] = {
+    DEFINE_PROP_LINK("dma", XlnxZynqDevcfg, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void xlnx_zynq_devcfg_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = xlnx_zynq_devcfg_realize;
+    device_class_set_props(dc, xlnx_zynq_devcfg_properties);
     dc->unrealize = xlnx_zynq_devcfg_unrealize;
     device_class_set_legacy_reset(dc, xlnx_zynq_devcfg_reset);
     dc->vmsd = &vmstate_xlnx_zynq_devcfg;
