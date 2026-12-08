@@ -622,6 +622,11 @@ static bool vfio_container_connect(VFIOGroup *group, AddressSpace *as,
 
     if (!cpr_is_incoming()) {
         QLIST_FOREACH(bcontainer, &space->containers, next) {
+            if (!object_dynamic_cast(OBJECT(bcontainer),
+                    TYPE_VFIO_IOMMU_LEGACY)) {
+                continue;
+            }
+
             container = VFIO_IOMMU_LEGACY(bcontainer);
             if (!ioctl(group->fd, VFIO_GROUP_SET_CONTAINER, &container->fd)) {
                 return vfio_container_group_add(container, group, errp);
@@ -640,8 +645,12 @@ static bool vfio_container_connect(VFIOGroup *group, AddressSpace *as,
          * create the container struct and group list.
          */
         QLIST_FOREACH(bcontainer, &space->containers, next) {
-            container = VFIO_IOMMU_LEGACY(bcontainer);
+            if (!object_dynamic_cast(OBJECT(bcontainer),
+                    TYPE_VFIO_IOMMU_LEGACY)) {
+                continue;
+            }
 
+            container = VFIO_IOMMU_LEGACY(bcontainer);
             if (vfio_cpr_container_match(container, group, fd)) {
                 return vfio_container_group_add(container, group, errp);
             }

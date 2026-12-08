@@ -637,8 +637,6 @@ static bool iommufd_cdev_attach(const char *name, VFIODevice *vbasedev,
     bool res;
     uint32_t ioas_id;
     Error *err = NULL;
-    const VFIOIOMMUClass *iommufd_vioc =
-        VFIO_IOMMU_CLASS(object_class_by_name(TYPE_VFIO_IOMMU_IOMMUFD));
 
     vfio_cpr_load_device(vbasedev);
 
@@ -660,9 +658,13 @@ static bool iommufd_cdev_attach(const char *name, VFIODevice *vbasedev,
 
     /* try to attach to an existing container in this space */
     QLIST_FOREACH(bcontainer, &space->containers, next) {
+        if (!object_dynamic_cast(OBJECT(bcontainer),
+                TYPE_VFIO_IOMMU_IOMMUFD)) {
+            continue;
+        }
+
         container = VFIO_IOMMU_IOMMUFD(bcontainer);
-        if (VFIO_IOMMU_GET_CLASS(bcontainer) != iommufd_vioc ||
-            vbasedev->iommufd != container->be) {
+        if (vbasedev->iommufd != container->be) {
             continue;
         }
 
