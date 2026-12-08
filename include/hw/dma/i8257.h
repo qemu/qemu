@@ -36,6 +36,7 @@ struct I8257State {
     uint8_t flip_flop;
     I8257Regs regs[4];
     MemoryRegion channel_io;
+    AddressSpace dma_as;
     MemoryRegion cont_io;
 
     QEMUBH *dma_bh;
