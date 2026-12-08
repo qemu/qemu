@@ -297,6 +297,10 @@ static void microchip_pfsoc_soc_realize(DeviceState *dev, Error **errp)
     g_free(plic_hart_config);
 
     /* DMA */
+    if (!object_property_set_link(OBJECT(&s->dma), "dma",
+                                  OBJECT(system_memory), errp)) {
+        return;
+    }
     sysbus_realize(SYS_BUS_DEVICE(&s->dma), errp);
     sysbus_mmio_map(SYS_BUS_DEVICE(&s->dma), 0,
                     memmap[MICROCHIP_PFSOC_DMA].base);
