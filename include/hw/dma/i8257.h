@@ -37,6 +37,7 @@ struct I8257State {
     I8257Regs regs[4];
     MemoryRegion channel_io;
     AddressSpace dma_as;
+    MemoryRegion *dma_mr;
     MemoryRegion cont_io;
 
     QEMUBH *dma_bh;
@@ -46,6 +47,7 @@ struct I8257State {
     PortioList portio_pageh;
 };
 
-void i8257_dma_init(Object *parent, ISABus *bus, bool high_page_enable);
+void i8257_dma_init(Object *parent, ISABus *bus, MemoryRegion *dma_mr,
+                    bool high_page_enable);
 
 #endif
