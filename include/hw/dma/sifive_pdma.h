@@ -46,6 +46,7 @@ struct sifive_pdma_chan {
 typedef struct SiFivePDMAState {
     SysBusDevice parent;
     MemoryRegion iomem;
+    AddressSpace dma_as;
     qemu_irq irq[SIFIVE_PDMA_IRQS];
 
     struct sifive_pdma_chan chan[SIFIVE_PDMA_CHANS];
