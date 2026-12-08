@@ -17,6 +17,7 @@ typedef struct rc4030DMAState *Rc4030Dma;
 void rc4030_dma_read(void *dma, uint8_t *buf, int len);
 void rc4030_dma_write(void *dma, uint8_t *buf, int len);
 
-DeviceState *rc4030_init(Rc4030Dma **dmas, IOMMUMemoryRegion **dma_mr);
+DeviceState *rc4030_init(MemoryRegion *memory, Rc4030Dma **dmas,
+                         IOMMUMemoryRegion **dma_mr);
 
 #endif
