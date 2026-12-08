@@ -272,7 +272,7 @@ struct PL330State {
 
     /* Memory region that DMA operation access */
     MemoryRegion *mem_mr;
-    AddressSpace *mem_as;
+    AddressSpace mem_as;
 };
 
 static const VMStateDescription vmstate_pl330 = {
@@ -1101,7 +1101,7 @@ static inline const PL330InsnDesc *pl330_fetch_insn(PL330Chan *ch)
     uint8_t opcode;
     int i;
 
-    dma_memory_read(ch->parent->mem_as, ch->pc, &opcode, 1,
+    dma_memory_read(&ch->parent->mem_as, ch->pc, &opcode, 1,
                     MEMTXATTRS_UNSPECIFIED);
     for (i = 0; insn_desc[i].size; i++) {
         if ((opcode & insn_desc[i].opmask) == insn_desc[i].opcode) {
@@ -1116,7 +1116,7 @@ static inline void pl330_exec_insn(PL330Chan *ch, const PL330InsnDesc *insn)
     uint8_t buf[PL330_INSN_MAXSIZE];
 
     assert(insn->size <= PL330_INSN_MAXSIZE);
-    dma_memory_read(ch->parent->mem_as, ch->pc, buf, insn->size,
+    dma_memory_read(&ch->parent->mem_as, ch->pc, buf, insn->size,
                     MEMTXATTRS_UNSPECIFIED);
     insn->exec(ch, buf[0], &buf[1], insn->size - 1);
 }
@@ -1181,7 +1181,7 @@ static int pl330_exec_cycle(PL330Chan *channel)
     if (q != NULL && q->len <= pl330_fifo_num_free(&s->fifo)) {
         int len = q->len - (q->addr & (q->len - 1));
 
-        dma_memory_read(s->mem_as, q->addr, buf, len,
+        dma_memory_read(&s->mem_as, q->addr, buf, len,
                         MEMTXATTRS_UNSPECIFIED);
         trace_pl330_exec_cycle(q->addr, len);
         if (trace_event_get_state_backends(TRACE_PL330_HEXDUMP)) {
@@ -1213,7 +1213,7 @@ static int pl330_exec_cycle(PL330Chan *channel)
             fifo_res = pl330_fifo_get(&s->fifo, buf, len, q->tag);
         }
         if (fifo_res == PL330_FIFO_OK || q->z) {
-            dma_memory_write(s->mem_as, q->addr, buf, len,
+            dma_memory_write(&s->mem_as, q->addr, buf, len,
                              MEMTXATTRS_UNSPECIFIED);
             trace_pl330_exec_cycle(q->addr, len);
             if (trace_event_get_state_backends(TRACE_PL330_HEXDUMP)) {
@@ -1562,13 +1562,6 @@ static void pl330_realize(DeviceState *dev, Error **errp)
     if (!s->mem_mr) {
         error_setg(errp, "'memory' link is not set");
         return;
-    } else if (s->mem_mr == get_system_memory()) {
-        /* Avoid creating new AS for system memory. */
-        s->mem_as = &address_space_memory;
-    } else {
-        s->mem_as = g_new0(AddressSpace, 1);
-        address_space_init(s->mem_as, s->mem_mr,
-                           memory_region_name(s->mem_mr));
     }
 
     s->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, pl330_exec_cycle_timer, s);
@@ -1642,6 +1635,14 @@ static void pl330_realize(DeviceState *dev, Error **errp)
     pl330_queue_init(&s->read_queue, s->rd_q_dep, s);
     pl330_queue_init(&s->write_queue, s->wr_q_dep, s);
     pl330_fifo_init(&s->fifo, s->data_width / 4 * s->data_buffer_dep);
+    address_space_init(&s->mem_as, s->mem_mr, memory_region_name(s->mem_mr));
+}
+
+static void pl330_unrealize(DeviceState *dev)
+{
+    PL330State *s = PL330(dev);
+
+    address_space_destroy(&s->mem_as);
 }
 
 static const Property pl330_properties[] = {
@@ -1674,6 +1675,7 @@ static void pl330_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = pl330_realize;
+    dc->unrealize = pl330_unrealize;
     device_class_set_legacy_reset(dc, pl330_reset);
     device_class_set_props(dc, pl330_properties);
     dc->vmsd = &vmstate_pl330;
