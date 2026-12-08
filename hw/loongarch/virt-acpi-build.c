@@ -371,6 +371,11 @@ build_la_ged_aml(Aml *dsdt, MachineState *machine)
 
 static void build_pci_device_aml(Aml *scope, LoongArchVirtMachineState *lvms)
 {
+    bool acpi_pcihp;
+
+    acpi_pcihp = object_property_get_bool(OBJECT(lvms->acpi_ged),
+                                          ACPI_PM_PROP_ACPI_PCIHP_BRIDGE, NULL);
+    lvms->gpex.pci_native_hotplug = !acpi_pcihp;
     acpi_dsdt_add_gpex(scope, &lvms->gpex);
 }
 
