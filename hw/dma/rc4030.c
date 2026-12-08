@@ -34,7 +34,6 @@
 #include "qemu/log.h"
 #include "qemu/module.h"
 #include "system/address-spaces.h"
-#include "system/physmem.h"
 #include "trace.h"
 #include "qom/object.h"
 
@@ -100,6 +99,7 @@ struct rc4030State {
     /* whole DMA memory region, root of DMA address space */
     IOMMUMemoryRegion dma_mr;
     AddressSpace dma_as;
+    AddressSpace physmem_as;
 
     MemoryRegion iomem_chipset;
     MemoryRegion iomem_jazzio;
@@ -304,7 +304,8 @@ static void rc4030_write(void *opaque, hwaddr addr, uint64_t data,
         if (s->cache_ltag == 0x80000001 && s->cache_bmask == 0xf0f0f0f) {
             hwaddr dest = s->cache_ptag & ~0x1;
             dest += (s->cache_maint & 0x3) << 3;
-            physical_memory_write(dest, &val, 4);
+            address_space_write(&s->physmem_as, dest, MEMTXATTRS_UNSPECIFIED,
+                                &val, 4);
         }
         break;
     /* Remote Speed Registers */
@@ -503,7 +504,7 @@ static IOMMUTLBEntry rc4030_dma_translate(IOMMUMemoryRegion *iommu, hwaddr addr,
 {
     rc4030State *s = container_of(iommu, rc4030State, dma_mr);
     IOMMUTLBEntry ret = {
-        .target_as = &address_space_memory,
+        .target_as = &s->physmem_as,
         .iova = addr & ~(DMA_PAGESIZE - 1),
         .translated_addr = 0,
         .addr_mask = DMA_PAGESIZE - 1,
@@ -691,6 +692,7 @@ static void rc4030_realize(DeviceState *dev, Error **errp)
                              TYPE_RC4030_IOMMU_MEMORY_REGION,
                              o, "rc4030.dma", 4 * GiB);
     address_space_init(&s->dma_as, MEMORY_REGION(&s->dma_mr), "rc4030-dma");
+    address_space_init(&s->physmem_as, get_system_memory(), "rc4030-sysmem");
 }
 
 static void rc4030_unrealize(DeviceState *dev)
@@ -700,6 +702,7 @@ static void rc4030_unrealize(DeviceState *dev)
     timer_free(s->periodic_timer);
 
     address_space_destroy(&s->dma_as);
+    address_space_destroy(&s->physmem_as);
     object_unparent(OBJECT(&s->dma_mr));
 }
 
