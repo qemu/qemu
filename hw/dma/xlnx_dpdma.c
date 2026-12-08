@@ -23,6 +23,8 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/cutils.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -580,7 +582,12 @@ static void xlnx_dpdma_realize(DeviceState *dev, Error **errp)
 {
     XlnxDPDMAState *s = XLNX_DPDMA(dev);
 
-    address_space_init(&s->dma_axi_as, get_system_memory(), "xlnx-dpdma-axi");
+    if (!s->dma_axi_mr) {
+        error_setg(errp, "'dma-axi' link not set");
+        return;
+    }
+
+    address_space_init(&s->dma_axi_as, s->dma_axi_mr, "xlnx-dpdma-axi");
 }
 
 static void xlnx_dpdma_unrealize(DeviceState *dev)
@@ -608,11 +615,17 @@ static void xlnx_dpdma_reset(DeviceState *dev)
     }
 }
 
+static const Property xlnx_dpdma_properties[] = {
+    DEFINE_PROP_LINK("dma-axi", XlnxDPDMAState, dma_axi_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void xlnx_dpdma_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
 
     dc->realize = xlnx_dpdma_realize;
+    device_class_set_props(dc, xlnx_dpdma_properties);
     dc->unrealize = xlnx_dpdma_unrealize;
     dc->vmsd = &vmstate_xlnx_dpdma;
     device_class_set_legacy_reset(dc, xlnx_dpdma_reset);

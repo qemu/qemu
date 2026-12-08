@@ -37,6 +37,7 @@ struct XlnxDPDMAState {
     /*< public >*/
     MemoryRegion iomem;
     AddressSpace dma_axi_as;
+    MemoryRegion *dma_axi_mr;
     uint32_t registers[XLNX_DPDMA_REG_ARRAY_SIZE];
     uint8_t *data[6];
     uint64_t datalen[6];
