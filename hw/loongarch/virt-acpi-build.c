@@ -343,6 +343,8 @@ build_la_ged_aml(Aml *dsdt, MachineState *machine)
     uint32_t event;
     LoongArchVirtMachineState *lvms = LOONGARCH_VIRT_MACHINE(machine);
     CPUHotplugFeatures opts;
+    Aml *scope;
+    uint32_t bsel;
 
     build_ged_aml(dsdt, "\\_SB."GED_DEVICE,
                   HOTPLUG_HANDLER(lvms->acpi_ged),
@@ -364,6 +366,24 @@ build_la_ged_aml(Aml *dsdt, MachineState *machine)
         build_cpus_aml(dsdt, machine, opts, virt_madt_cpu_entry,
                        VIRT_GED_CPUHP_ADDR, "\\_SB",
                        AML_GED_EVT_CPU_SCAN_METHOD, AML_SYSTEM_MEMORY);
+    }
+
+    if (event & ACPI_GED_PCI_HOTPLUG_EVT) {
+        build_acpi_pci_hotplug(dsdt, AML_SYSTEM_MEMORY, VIRT_GED_PCIHP_ADDR);
+
+        scope = aml_scope("\\_SB.PCI0");
+        aml_append(scope, build_pci_bridge_edsm());
+        build_append_pci_bus_devices(scope, lvms->gpex.bus);
+        bsel = object_property_get_uint(OBJECT(lvms->gpex.bus),
+                                        ACPI_PCIHP_PROP_BSEL, &error_abort);
+        if (bsel != UINT32_MAX) {
+            build_append_pcihp_slots(scope, lvms->gpex.bus);
+        }
+
+        build_append_pcihp_resources(scope, VIRT_GED_PCIHP_ADDR,
+                                                 ACPI_PCIHP_SIZE);
+        build_append_notification_callback(scope, lvms->gpex.bus);
+        aml_append(dsdt, scope);
     }
 
     acpi_dsdt_add_power_button(dsdt);
