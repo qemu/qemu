@@ -614,17 +614,17 @@ static abi_ulong create_elf_tables(abi_ulong p, int argc, int envc,
         } else {
             memcpy_to_target(sp, k_platform, len);
             u_platform = sp;
-            sp += len + 1;
+            sp += len;
         }
     }
 
-    /* Provide 16 byte alignment for the PRNG, and basic alignment for
-     * the argv and envp pointers.
+    /*
+     * Provide 16 byte alignment for the PRNG, and basic alignment for
+     * the argv and envp pointers.  The kernel packs an upward stack's
+     * strings and PRNG bytes.
      */
     if (STACK_GROWS_DOWN) {
         sp = QEMU_ALIGN_DOWN(sp, 16);
-    } else {
-        sp = QEMU_ALIGN_UP(sp, 16);
     }
 
     /*
@@ -669,8 +669,9 @@ static abi_ulong create_elf_tables(abi_ulong p, int argc, int envc,
         u_argc = QEMU_ALIGN_DOWN(sp - size, STACK_ALIGNMENT);
         sp = u_argc;
     } else {
-        u_argc = sp;
-        sp = QEMU_ALIGN_UP(sp + size, STACK_ALIGNMENT);
+        /* As the kernel's STACK_ROUND: the tables end 16-byte aligned.  */
+        u_argc = QEMU_ALIGN_UP(sp + size, 16) - size;
+        sp = QEMU_ALIGN_UP(u_argc + size, STACK_ALIGNMENT);
     }
 
     u_argv = u_argc + n;
@@ -1585,6 +1586,20 @@ int load_elf_binary(struct linux_binprm *bprm, struct image_info *info)
                                    bprm->p, info->stack_limit);
         info->arg_strings = bprm->p;
     } else {
+        /*
+         * The kernel copies the strings to the top of a page, below a
+         * pointer-sized gap, and the tables start at the next page.
+         */
+        const abi_ulong kgap = 8;   /* sizeof(void *) on a 64-bit kernel */
+        abi_ulong len = strlen(bprm->filename) + 1 + kgap;
+
+        for (int i = 0; i < bprm->argc; ++i) {
+            len += strlen(bprm->argv[i]) + 1;
+        }
+        for (int i = 0; i < bprm->envc; ++i) {
+            len += strlen(bprm->envp[i]) + 1;
+        }
+        bprm->p += -len & (TARGET_PAGE_SIZE - 1);
         info->arg_strings = bprm->p;
         bprm->p = copy_elf_strings(bprm->argc, bprm->argv, scratch,
                                    bprm->p, info->stack_limit);
@@ -1594,6 +1609,9 @@ int load_elf_binary(struct linux_binprm *bprm, struct image_info *info)
         info->file_string = bprm->p;
         bprm->p = copy_elf_strings(1, &bprm->filename, scratch,
                                    bprm->p, info->stack_limit);
+        if (bprm->p) {
+            bprm->p += kgap;
+        }
     }
 
     g_free(scratch);
