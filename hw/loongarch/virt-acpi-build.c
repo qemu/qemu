@@ -369,14 +369,21 @@ build_la_ged_aml(Aml *dsdt, MachineState *machine)
     acpi_dsdt_add_power_button(dsdt);
 }
 
-static void build_pci_device_aml(Aml *scope, LoongArchVirtMachineState *lvms)
+static void build_pci_device_aml(Aml *table, LoongArchVirtMachineState *lvms)
 {
     bool acpi_pcihp;
+    Aml *scope;
 
+    /*
+     * Move PCI device to system bus scope since ACPI PCI hot plug event
+     * call _SB.PCI0.PCNT defined in PCI device table
+     */
+    scope = aml_scope("_SB");
     acpi_pcihp = object_property_get_bool(OBJECT(lvms->acpi_ged),
                                           ACPI_PM_PROP_ACPI_PCIHP_BRIDGE, NULL);
     lvms->gpex.pci_native_hotplug = !acpi_pcihp;
     acpi_dsdt_add_gpex(scope, &lvms->gpex);
+    aml_append(table, scope);
 }
 
 static void build_flash_aml(Aml *scope, LoongArchVirtMachineState *lvms)
