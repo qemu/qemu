@@ -165,3 +165,23 @@ sigreturn_region_end:
 	.size	__kernel_sigtramp_rt, . - __kernel_sigtramp_rt
 	.type	__kernel_sigtramp_rt, @function
 	.globl	__kernel_sigtramp_rt
+
+/*
+ * arch/parisc/kernel/vdso32/vdso32_generic.c: the kernel's own
+ * implementations are plain syscalls too.
+ */
+.macro vdso_syscall name, nr
+\name:
+	.cfi_startproc
+	be,l	0x100(%sr2, %r0), %sr0, %r31
+	ldi	\nr, %r20
+	bv,n	%r0(%rp)
+	.cfi_endproc
+	.size	\name, . - \name
+	.type	\name, @function
+	.globl	\name
+.endm
+
+vdso_syscall __vdso_gettimeofday, __NR_gettimeofday
+vdso_syscall __vdso_clock_gettime, __NR_clock_gettime
+vdso_syscall __vdso_clock_gettime64, __NR_clock_gettime64
