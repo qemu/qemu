@@ -2824,7 +2824,13 @@ static DisasJumpType translate_one(DisasContext *ctx, uint32_t insn)
         ret = gen_invalid(ctx);
         break;
     raise_fen:
-        ret = gen_excp(ctx, EXCP_FEN, 0);
+        /*
+         * FEN is a fault: the saved PC is that of the faulting insn,
+         * so that it is re-executed once the OS has enabled the FPU.
+         */
+        gen_pc_disp(ctx, cpu_pc, -4);
+        gen_excp_1(EXCP_FEN, 0);
+        ret = DISAS_NORETURN;
         break;
     }
 
