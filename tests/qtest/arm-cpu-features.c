@@ -572,14 +572,14 @@ static void test_query_cpu_model_expansion_kvm(const void *data)
             g_autofree const char *name = NULL;
 
             g_assert(vls != 0);
-            max_vq = 64 - __builtin_clzll(vls);
+            max_vq = 64 - clz64(vls);
             max_name = g_strdup_printf("sve%u", max_vq * 128);
 
             /* Enabling a supported length is of course fine. */
             assert_sve_vls(qts, "host", vls, "{ %s: true }", max_name);
 
             /* Get the next supported length smaller than max-vq. */
-            vq = 64 - __builtin_clzll(vls & ~BIT_ULL(max_vq - 1));
+            vq = 64 - clz64(vls & ~BIT_ULL(max_vq - 1));
             if (vq) {
                 g_autofree const char *name2 =
                     g_strdup_printf("sve%u", vq * 128);
