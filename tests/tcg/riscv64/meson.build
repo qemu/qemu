@@ -7,11 +7,11 @@ tests += tcg_tests['multiarch-linux-user']['tests']
 
 tests += {
   'noexec.c': {},
-  'test-aes.c': {'qemu_args': ['-cpu', 'rv64,zk=on']},
+  'test-aes.c': {'qemu_args': ['-cpu', 'rva23u64,zk=on']},
   'test-div.c': {},
   'test-fcvtmod.c': {
     'cflags': ['-march=rv64imafdc'],
-    'qemu_args': ['-cpu', 'rv64,d=true,zfa=true'],
+    'qemu_args': ['-cpu', 'rva23u64'],
   },
   'test-noc.S': {
     'cflags': ['-nostdlib'],
