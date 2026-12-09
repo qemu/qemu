@@ -9,6 +9,8 @@ run-signals: signals
 	$(call skip-test, $<, "BROKEN awaiting vdso support")
 
 VPATH += $(SRC_PATH)/tests/tcg/hppa
+TESTS += prefetch
 TESTS += stby
 
+run-prefetch: QEMU_OPTS += -cpu pa-8700
 stby: CFLAGS += -pthread
