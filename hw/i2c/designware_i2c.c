@@ -697,7 +697,7 @@ static void designware_i2c_instance_init(Object *obj)
 
     fifo8_create(&s->rx_fifo, DESIGNWARE_I2C_RX_FIFO_SIZE);
 
-    s->bus = i2c_init_bus(DEVICE(s), "i2c-bus");
+    s->bus = i2c_init_bus(DEVICE(s), NULL);
 
     memory_region_init(&s->iomem, obj, TYPE_DESIGNWARE_I2C, 4 * KiB);
     reg_array = register_init_block32(DEVICE(obj), designware_i2c_regs_info,
