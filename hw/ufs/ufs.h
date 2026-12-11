@@ -122,6 +122,7 @@ typedef struct UfsParams {
     uint32_t wb_min_size; /* WB Minimum allocation units */
     uint32_t fault_inject_tag;
     UfsFaultInjectMode fault_inject_mode;
+    uint8_t num_lanes; /* Num Tx/Rx lanes reported to the host */
 } UfsParams;
 
 /*

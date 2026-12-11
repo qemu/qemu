@@ -63,6 +63,9 @@ Host Controller Properties
   Maximum and minimum WriteBooster buffer size, in allocation units.
   ``wb-min-size`` must not exceed ``wb-max-size``.
 
+``num-lanes`` (default 1, maximum 2)
+  Number of Rx/Tx lanes supported by the controller advertised to the guest.
+
 Logical Unit Properties
 =======================
 

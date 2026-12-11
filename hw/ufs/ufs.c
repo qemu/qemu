@@ -28,6 +28,7 @@
 #define UFS_MAX_NUTRS 32
 #define UFS_MAX_NUTMRS 8
 #define UFS_MCQ_QCFGPTR 2
+#define UFS_MAX_NUM_LANES 2
 
 /* Each value represents the temperature in celsius as (value - 80) */
 #define UFS_TEMPERATURE 120
@@ -393,17 +394,17 @@ static void ufs_process_db(UfsHc *u, uint32_t val)
 }
 
 /*
- * Return canned PA layer attribute values. The emulated link has no PHY,
- * so these are purely declarative: a single lane in HS-Gear 4, FAST_MODE.
+ * Return canned PA layer attribute values. The emulated link has no PHY, so
+ * these are purely declarative: u->params.num_lanes in HS-Gear 4, FAST_MODE.
  */
-static uint32_t ufs_uic_dme_get_value(uint16_t attr_id)
+static uint32_t ufs_uic_dme_get_value(UfsHc *u, uint16_t attr_id)
 {
     switch (attr_id) {
     case UFS_ATTR_PA_AVAILTXDATALANES:
     case UFS_ATTR_PA_AVAILRXDATALANES:
     case UFS_ATTR_PA_CONNECTEDTXDATALANES:
     case UFS_ATTR_PA_CONNECTEDRXDATALANES:
-        return 1;
+        return u->params.num_lanes;
     case UFS_ATTR_PA_MAXRXHSGEAR:
     case UFS_ATTR_PA_MAXRXPWMGEAR:
         return 4;
@@ -434,7 +435,7 @@ static void ufs_process_uiccmd(UfsHc *u, uint32_t val)
     case UFS_UIC_CMD_DME_GET:
     case UFS_UIC_CMD_DME_PEER_GET:
         attr_id = (u->reg.ucmdarg1 >> 16) & 0xFFFF;
-        u->reg.ucmdarg3 = ufs_uic_dme_get_value(attr_id);
+        u->reg.ucmdarg3 = ufs_uic_dme_get_value(u, attr_id);
         u->reg.ucmdarg2 = UFS_UIC_CMD_RESULT_SUCCESS;
         break;
     case UFS_UIC_CMD_DME_SET:
@@ -3037,6 +3038,13 @@ static bool ufs_check_constraints(UfsHc *u, Error **errp)
     if (u->params.wb_min_size > u->params.wb_max_size) {
         error_setg(errp, "wb-min-size must be less than or equal wb-max-size");
         return false;
+    }
+
+    if (u->params.num_lanes > UFS_MAX_NUM_LANES || u->params.num_lanes == 0) {
+        error_setg(
+          errp, "num-lanes must be less than or equal to %d and not equal to 0",
+          UFS_MAX_NUM_LANES);
+      return false;
     }
 
     return true;

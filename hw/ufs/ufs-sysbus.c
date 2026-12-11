@@ -52,6 +52,7 @@ static const Property ufs_sysbus_props[] = {
                        ufs.params.fault_inject_mode,
                        UFS_FAULT_INJECT_ABORT_SUCCESS,
                        ufs_prop_fault_inject_mode, UfsFaultInjectMode),
+    DEFINE_PROP_UINT8("num-lanes", SysbusUfsState, ufs.params.num_lanes, 1),
 };
 
 static const VMStateDescription ufs_sysbus_vmstate = {
