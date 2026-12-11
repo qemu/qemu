@@ -181,6 +181,7 @@ typedef struct UfsHc {
     UfsParams params;
     uint32_t reg_size;
     UfsRequest *req_list;
+    uint8_t mphy_fsm_state; /* Tracks M-PHY FSM State */
 
     UfsLu *lus[UFS_MAX_LUS];
     UfsLu report_wlu;

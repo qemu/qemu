@@ -657,6 +657,16 @@ enum {
 #define UFS_ATTR_PA_MAXRXHSGEAR 0x1587
 
 /*
+ * MIPI M-PHY status attribute IDs accessed via DME_GET
+ */
+#define UFS_ATTR_MPHY_TX_FSM_STATE 0x41
+#define UFS_ATTR_MPHY_RX_FSM_STATE 0xC1
+
+#define UFS_MPHY_FSM_DISABLED 0
+#define UFS_MPHY_FSM_HIBERN8 1
+#define UFS_MPHY_FSM_STALL 3
+
+/*
  * Request Descriptor Definitions
  */
 

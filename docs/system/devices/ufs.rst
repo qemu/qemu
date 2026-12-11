@@ -80,9 +80,11 @@ Limitations
 ===========
 
 * UniPro and M-PHY are not modelled. Only the UIC commands needed for
-  link startup, DME attribute access and hibernation are handled; DME
-  reads return fixed values, and DME writes, power mode changes and
-  hibernation do not change any link state.
+  link startup, DME attribute access and hibernation are handled. Most
+  DME reads return fixed values; and DME writes, power mode changes do
+  not change any link state. M-PHY FSM state is modelled with 3 simple
+  states (DISABLED, HIBERN8 or STALL) and DME reads for this return
+  the current state.
 * Only the ``QUERY TASK`` and ``ABORT TASK`` UTP task management
   requests are supported; other task management functions such as
   ``LOGICAL UNIT RESET`` return ``TASK MANAGEMENT FUNCTION NOT
