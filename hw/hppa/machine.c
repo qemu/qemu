@@ -639,6 +639,7 @@ static void machine_HP_715_init(MachineState *machine)
     /* Create CPUs and RAM.  */
     translate = machine_HP_common_init_cpus(machine,
                     machine->smp.cpus <= 2 ? 0xfffbe000 : 0xfffa0000);
+    hpm->cpu_mhz = 64;
 
     if (hppa_is_pa20(&cpu[0]->env)) {
         error_report("The HP 715/64 workstation requires a 32-bit "
@@ -726,6 +727,7 @@ static void machine_HP_B160L_init(MachineState *machine)
 
     /* Create CPUs and RAM.  */
     translate = machine_HP_common_init_cpus(machine, 0xfffa0000);
+    hpm->cpu_mhz = 160;
 
     if (hppa_is_pa20(&cpu[0]->env)) {
         error_report("The HP B160L workstation requires a 32-bit "
@@ -819,10 +821,17 @@ static void machine_HP_C3700_init(MachineState *machine)
     MemoryRegion *addr_space = get_system_memory();
     TranslateFn *translate;
     MachineClass *mc = MACHINE_GET_CLASS(machine);
+    HppaMachineState *hpm = HPPA_COMMON_MACHINE(machine);
     bool is_C3700 = strcmp(mc->name, "C3700") == 0;
 
     /* Create CPUs and RAM.  */
     translate = machine_HP_common_init_cpus(machine, 0xfffa0000);
+
+    if (is_C3700) {
+        hpm->cpu_mhz = 750;
+    } else {
+        hpm->cpu_mhz = 1000;
+    }
 
     if (!hppa_is_pa20(&cpu[0]->env)) {
         error_report("The HP C3000 workstation requires a 64-bit CPU. "
