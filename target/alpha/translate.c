@@ -2434,6 +2434,7 @@ static DisasJumpType translate_one(DisasContext *ctx, uint32_t insn)
             /* FTOIT */
             REQUIRE_AMASK(FIX);
             REQUIRE_REG_31(rb);
+            REQUIRE_FEN;
             va = load_fpr(ctx, ra);
             tcg_gen_mov_i64(vc, va);
             break;
@@ -2441,6 +2442,7 @@ static DisasJumpType translate_one(DisasContext *ctx, uint32_t insn)
             /* FTOIS */
             REQUIRE_AMASK(FIX);
             REQUIRE_REG_31(rb);
+            REQUIRE_FEN;
             t32 = tcg_temp_new_i32();
             va = load_fpr(ctx, ra);
             gen_helper_s_to_memory(t32, va);
