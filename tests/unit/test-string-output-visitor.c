@@ -153,6 +153,28 @@ static void test_visitor_out_string(TestOutputVisitorData *data,
     }
 }
 
+static void test_visitor_out_strList(TestOutputVisitorData *data,
+                                     const void *unused)
+{
+    const char *value[] = { "alpha", "beta", "gamma" };
+    strList *list = NULL, **tail = &list;
+    char *str;
+
+    for (size_t i = 0; i < ARRAY_SIZE(value); i++) {
+        QAPI_LIST_APPEND(tail, g_strdup(value[i]));
+    }
+
+    visit_type_strList(data->ov, NULL, &list, &error_abort);
+
+    str = visitor_get(data);
+    if (data->human) {
+        g_assert_cmpstr(str, ==, "\"alpha\", \"beta\", \"gamma\"");
+    } else {
+        g_assert_cmpstr(str, ==, "alpha, beta, gamma");
+    }
+    qapi_free_strList(list);
+}
+
 static void test_visitor_out_no_string(TestOutputVisitorData *data,
                                        const void *unused)
 {
@@ -240,6 +262,10 @@ int main(int argc, char **argv)
                             &out_visitor_data, test_visitor_out_intList, false);
     output_visitor_test_add("/string-visitor/output/intList-human",
                             &out_visitor_data, test_visitor_out_intList, true);
+    output_visitor_test_add("/string-visitor/output/strList",
+                            &out_visitor_data, test_visitor_out_strList, false);
+    output_visitor_test_add("/string-visitor/output/strList-human",
+                            &out_visitor_data, test_visitor_out_strList, true);
 
     g_test_run();
 

@@ -84,7 +84,6 @@ static void string_output_set(StringOutputVisitor *sov, char *string)
             g_string_free(sov->string, true);
         }
         sov->string = g_string_new(string);
-        g_free(string);
         break;
 
     case LM_IN_PROGRESS:
@@ -96,6 +95,8 @@ static void string_output_set(StringOutputVisitor *sov, char *string)
     default:
         abort();
     }
+
+    g_free(string);
 }
 
 static void string_output_append(StringOutputVisitor *sov, int64_t a)
