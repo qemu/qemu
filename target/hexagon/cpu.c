@@ -941,6 +941,11 @@ static const TCGCPUOps hexagon_tcg_ops = {
 #endif /* !CONFIG_USER_ONLY */
 };
 
+static const gchar *hexagon_gdb_arch_name(CPUState *cs)
+{
+    return "hexagon";
+}
+
 static void hexagon_cpu_class_init(ObjectClass *c, const void *data)
 {
     HexagonCPUClass *mcc = HEXAGON_CPU_CLASS(c);
@@ -964,6 +969,7 @@ static void hexagon_cpu_class_init(ObjectClass *c, const void *data)
     cc->gdb_write_register = hexagon_gdb_write_register;
     cc->gdb_stop_before_watchpoint = true;
     cc->gdb_core_xml_file = "hexagon-core.xml";
+    cc->gdb_arch_name = hexagon_gdb_arch_name;
     cc->disas_set_info = hexagon_cpu_disas_set_info;
 #ifndef CONFIG_USER_ONLY
     cc->sysemu_ops = &hexagon_sysemu_ops;
