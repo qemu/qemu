@@ -1007,6 +1007,17 @@ uint32_t hexagon_greg_read(CPUHexagonState *env, uint32_t reg)
         return ssr_ce ?
             hexagon_globalreg_read(cpu->globalregs, HEX_SREG_PCYCLEHI,
                                    env->threadId) : 0;
+    case HEX_GREG_GPMUCNT0:
+    case HEX_GREG_GPMUCNT1:
+    case HEX_GREG_GPMUCNT2:
+    case HEX_GREG_GPMUCNT3:
+    case HEX_GREG_GPMUCNT4:
+    case HEX_GREG_GPMUCNT5:
+    case HEX_GREG_GPMUCNT6:
+    case HEX_GREG_GPMUCNT7:
+    case HEX_GREG_GPMUCNT8:
+    case HEX_GREG_GPMUCNT9:
+        return hexagon_get_pmu_greg(env, reg);
     default:
         return env->greg[reg];
     }

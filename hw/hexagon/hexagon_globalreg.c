@@ -396,14 +396,6 @@ static void do_hexagon_globalreg_reset(HexagonGlobalRegState *s)
     s->regs[HEX_SREG_PCYCLEHI] = INVALID_REG_VAL;
     s->regs[HEX_SREG_TIMERLO] = INVALID_REG_VAL;
     s->regs[HEX_SREG_TIMERHI] = INVALID_REG_VAL;
-    s->regs[HEX_SREG_PMUCNT0] = INVALID_REG_VAL;
-    s->regs[HEX_SREG_PMUCNT1] = INVALID_REG_VAL;
-    s->regs[HEX_SREG_PMUCNT2] = INVALID_REG_VAL;
-    s->regs[HEX_SREG_PMUCNT3] = INVALID_REG_VAL;
-    s->regs[HEX_SREG_PMUCNT4] = INVALID_REG_VAL;
-    s->regs[HEX_SREG_PMUCNT5] = INVALID_REG_VAL;
-    s->regs[HEX_SREG_PMUCNT6] = INVALID_REG_VAL;
-    s->regs[HEX_SREG_PMUCNT7] = INVALID_REG_VAL;
 }
 
 static void hexagon_globalreg_reset_hold(Object *obj, ResetType type)
