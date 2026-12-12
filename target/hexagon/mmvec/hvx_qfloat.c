@@ -639,7 +639,7 @@ int qf_vilog2(f_type type, uint32_t a, uint8_t a_ext)
         return p.cls == float_class_zero ? QF32_ILOG2_ZERO_EXP : p.exp;
     }
     if (type == EXTQF16) {
-        uint32_t raw = (a << 4) | (a_ext & EXT16_BITMASK);
+        uint32_t raw = ((a & 0xffff) << 4) | (a_ext & EXT16_BITMASK);
         FloatParts64 p;
 
         if (is_extqf16_nan(raw)) {

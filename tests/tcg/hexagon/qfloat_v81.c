@@ -96,6 +96,47 @@ static void test_qf32(void)
 }
 
 /*
+ * The exponent of the NaNs and infinities of qf16: a negative one is a qf16
+ * value with the sign bit set, which must not be extended to more than 16 bits.
+ */
+static void test_qf16_ilog2_nan_inf(void)
+{
+    asm volatile(
+        "r0 = #0\n"
+        "v2 = vsplat(r0)\n"
+        "r0 = #0xfc00fc00\n"
+        "v1 = vsplat(r0)\n"
+        "v0.qf16 = vadd(v1.hf, v2.hf)\n"
+        "v3.w = vilog2(v0.qf16)\n"
+        "r0 = #0xfe00fe00\n"
+        "v1 = vsplat(r0)\n"
+        "v0.qf16 = vadd(v1.hf, v2.hf)\n"
+        "v4.w = vilog2(v0.qf16)\n"
+        "r0 = #0x7c007c00\n"
+        "v1 = vsplat(r0)\n"
+        "v0.qf16 = vadd(v1.hf, v2.hf)\n"
+        "v5.w = vilog2(v0.qf16)\n"
+        "r0 = #0x7e007e00\n"
+        "v1 = vsplat(r0)\n"
+        "v0.qf16 = vadd(v1.hf, v2.hf)\n"
+        "v6.w = vilog2(v0.qf16)\n"
+        "vmemu(%[out0]) = v3\n"
+        "vmemu(%[out1]) = v4\n"
+        "vmemu(%[out2]) = v5\n"
+        "vmemu(%[out3]) = v6\n"
+        :
+        : [out0] "r"(&output[0]), [out1] "r"(&output[1]),
+          [out2] "r"(&output[2]), [out3] "r"(&output[3])
+        : "r0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "memory");
+
+    expect_h(0, 0x7ffe);
+    expect_h(1, 0x7fff);
+    expect_h(2, 0x7ffe);
+    expect_h(3, 0x7fff);
+    check_output_h(__LINE__, 4);
+}
+
+/*
  * A negative power of two is representable with the exponent below, so it is
  * the exponent of a sum with a zero, as in the negation of a value that rounds
  * up to a power of two.  Each result is checked as it is stored.
@@ -536,6 +577,7 @@ int main()
     test_qf16();
     test_qf32();
     test_qf_negative_power_of_two();
+    test_qf16_ilog2_nan_inf();
     test_qf32_bf_conversion();
     test_qf_zero_negative();
     test_qf_encoding();
