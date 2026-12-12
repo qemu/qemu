@@ -12,10 +12,50 @@
 
 enum {
     PMU_NO_EVENT = 0x000,
+    COMMITTED_PKT_ANY = 0x003,
+    COMMITTED_PKT_T0 = 0x00c,
+    COMMITTED_PKT_T1 = 0x00d,
+    COMMITTED_PKT_T2 = 0x00e,
+    COMMITTED_PKT_T3 = 0x00f,
+    COMMITTED_PKT_T4 = 0x010,
+    COMMITTED_PKT_T5 = 0x011,
+    COMMITTED_PKT_T6 = 0x015,
+    COMMITTED_PKT_T7 = 0x016,
+    COMMITTED_PKT_T8 = 0x1c5,
+    COMMITTED_PKT_T9 = 0x1c6,
+    COMMITTED_PKT_T10 = 0x1c7,
+    COMMITTED_PKT_T11 = 0x1c8,
+    COMMITTED_PKT_T12 = 0x1c9,
+    COMMITTED_PKT_T13 = 0x1ca,
+    COMMITTED_PKT_T14 = 0x1cb,
+    COMMITTED_PKT_T15 = 0x1cc,
+    COMMITTED_LD = 0x030,
+    COMMITTED_ST = 0x031,
+    COMMITTED_MEMOP = 0x032,
 };
 
 #define HEX_PMU_IMPLEMENTED_EVENTS \
-    DECL_PMU_EVENT(PMU_NO_EVENT,       0x000)
+    DECL_PMU_EVENT(PMU_NO_EVENT,       0x000) \
+    DECL_PMU_EVENT(COMMITTED_PKT_ANY,  0x003) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T0,   0x00c) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T1,   0x00d) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T2,   0x00e) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T3,   0x00f) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T4,   0x010) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T5,   0x011) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T6,   0x015) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T7,   0x016) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T8,   0x1c5) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T9,   0x1c6) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T10,  0x1c7) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T11,  0x1c8) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T12,  0x1c9) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T13,  0x1ca) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T14,  0x1cb) \
+    DECL_PMU_EVENT(COMMITTED_PKT_T15,  0x1cc) \
+    DECL_PMU_EVENT(COMMITTED_LD,       0x030) \
+    DECL_PMU_EVENT(COMMITTED_ST,       0x031) \
+    DECL_PMU_EVENT(COMMITTED_MEMOP,    0x032)
 
 #define NUM_PMU_CTRS 12
 
@@ -101,6 +141,17 @@ static inline unsigned int pmu_index_from_greg(int reg)
         return reg - HEX_GREG_GPMUCNT0;
     }
     return 4 + reg - HEX_GREG_GPMUCNT4;
+}
+
+static inline int pmu_committed_pkt_thread(int event)
+{
+    /* Note that the COMMITTED_PKT_T* event numbers are not contiguous. */
+    if (event >= COMMITTED_PKT_T8) {
+        return 8 + event - COMMITTED_PKT_T8;
+    }
+    return event < COMMITTED_PKT_T6 ?
+           event - COMMITTED_PKT_T0 :
+           6 + event - COMMITTED_PKT_T6;
 }
 #endif /* !CONFIG_USER_ONLY */
 

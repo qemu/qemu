@@ -71,9 +71,19 @@ static const VMStateInfo vmstate_info_hlxvector = {
  */
 #define HEX_T_SREG_MIGRATED 106
 
+static const VMStateDescription vmstate_hexagon_pmu_tallies = {
+    .name = "hexagon_pmu_tallies",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT32_ARRAY(tally, PMUTallies, NUM_PMU_TALLIES),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 const VMStateDescription vmstate_hexagon_cpu = {
     .name = "cpu",
-    .version_id = 4,
+    .version_id = 5,
     .minimum_version_id = 2,
     .post_load = hexagon_cpu_post_load,
     .fields = (const VMStateField[]) {
@@ -92,6 +102,8 @@ const VMStateDescription vmstate_hexagon_cpu = {
         VMSTATE_UINT32(env.imprecise_exception, HexagonCPU),
         VMSTATE_UINT32_V(env.cfi_active, HexagonCPU, 3),
         VMSTATE_HLXVECTOR_ARRAY_V(env.future_LRegs, HexagonCPU, NUM_LREGS, 4),
+        VMSTATE_STRUCT(env.pmu_tally, HexagonCPU, 5,
+                       vmstate_hexagon_pmu_tallies, PMUTallies),
 
         VMSTATE_END_OF_LIST()
     },

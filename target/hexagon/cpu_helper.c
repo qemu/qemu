@@ -90,6 +90,18 @@ void hexagon_peek_memory_range(CPUHexagonState *env, uint32_t start_addr,
 
 #endif
 
+/* The sum of one PMU tally over all of the threads; see PMU_TALLY_INDEX */
+static uint32_t pmu_sum_all(unsigned int tally)
+{
+    CPUState *cs;
+    uint32_t total = 0;
+
+    CPU_FOREACH(cs) {
+        total += cpu_env(cs)->pmu_tally.tally[tally];
+    }
+    return total;
+}
+
 static uint32_t hexagon_pmu_event_stats(CPUHexagonState *env, int event)
 {
     g_assert(bql_locked());
@@ -97,6 +109,44 @@ static uint32_t hexagon_pmu_event_stats(CPUHexagonState *env, int event)
     switch (event) {
     case PMU_NO_EVENT:
         return 0;
+
+    case COMMITTED_PKT_ANY:
+        return pmu_sum_all(PMU_TALLY_INDEX(num_packets));
+
+    case COMMITTED_PKT_T0:
+    case COMMITTED_PKT_T1:
+    case COMMITTED_PKT_T2:
+    case COMMITTED_PKT_T3:
+    case COMMITTED_PKT_T4:
+    case COMMITTED_PKT_T5:
+    case COMMITTED_PKT_T6:
+    case COMMITTED_PKT_T7:
+    case COMMITTED_PKT_T8:
+    case COMMITTED_PKT_T9:
+    case COMMITTED_PKT_T10:
+    case COMMITTED_PKT_T11:
+    case COMMITTED_PKT_T12:
+    case COMMITTED_PKT_T13:
+    case COMMITTED_PKT_T14:
+    case COMMITTED_PKT_T15: {
+        unsigned int tid = pmu_committed_pkt_thread(event);
+        CPUState *cs;
+
+        CPU_FOREACH(cs) {
+            CPUHexagonState *e = cpu_env(cs);
+            if (e->threadId == tid) {
+                return e->pmu_tally.num_packets;
+            }
+        }
+        return 0;
+    }
+
+    case COMMITTED_LD:
+        return pmu_sum_all(PMU_TALLY_INDEX(committed_loads));
+    case COMMITTED_ST:
+        return pmu_sum_all(PMU_TALLY_INDEX(committed_stores));
+    case COMMITTED_MEMOP:
+        return pmu_sum_all(PMU_TALLY_INDEX(committed_memops));
 
     default:
         return 0;

@@ -405,6 +405,11 @@ static TCGTBCPUState hexagon_get_tb_cpu_state(CPUState *cs)
     hex_flags = FIELD_DP32(hex_flags, TB_FLAGS, HMX_COPROC_ENABLED,
                            cpu->hmx &&
                            GET_SSR_FIELD(SSR_XE2, env->t_sreg[HEX_SREG_SSR]));
+    /* Like the MMU index, this runs per TB lookup: read SYSCFG unlocked. */
+    hex_flags = FIELD_DP32(hex_flags, TB_FLAGS, PMU_ENABLED,
+                           GET_SYSCFG_FIELD(SYSCFG_PM,
+                               hexagon_globalreg_read_syscfg_unlocked(
+                                   cpu->globalregs)));
 #else
     hex_flags = FIELD_DP32(hex_flags, TB_FLAGS, MMU_INDEX, MMU_USER_IDX);
 #endif
@@ -524,6 +529,7 @@ static void hexagon_cpu_reset_hold(Object *obj, ResetType type)
     env->k0_lock_state = HEX_LOCK_UNLOCKED;
     env->tlb_lock_count = 0;
     env->k0_lock_count = 0;
+    memset(&env->pmu_tally, 0, sizeof(env->pmu_tally));
 
     env->t_sreg[HEX_SREG_HTID] = cpu->htid;
     env->threadId = cpu->htid;
