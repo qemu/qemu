@@ -63,6 +63,14 @@ static const VMStateInfo vmstate_info_hlxvector = {
 
 #define VMSTATE_HLXVECTOR_ARRAY_V(_f, _s, _n, _v) \
     VMSTATE_SUB_ARRAY(_f, _s, 0, _n, _v, vmstate_info_hlxvector, HLXVector)
+
+/*
+ * Only the per-thread system registers, which are below HEX_SREG_GLB_START,
+ * are used in t_sreg.  Migrate the entries that it once had, so that the
+ * stream is unchanged by the addition of system registers past those.
+ */
+#define HEX_T_SREG_MIGRATED 106
+
 const VMStateDescription vmstate_hexagon_cpu = {
     .name = "cpu",
     .version_id = 4,
@@ -71,7 +79,8 @@ const VMStateDescription vmstate_hexagon_cpu = {
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32_ARRAY(env.gpr, HexagonCPU, TOTAL_PER_THREAD_REGS),
         VMSTATE_UINT32_ARRAY(env.pred, HexagonCPU, NUM_PREGS),
-        VMSTATE_UINT32_ARRAY(env.t_sreg, HexagonCPU, NUM_SREGS),
+        VMSTATE_UINT32_SUB_ARRAY(env.t_sreg, HexagonCPU, 0,
+                                 HEX_T_SREG_MIGRATED),
         VMSTATE_UINT32_ARRAY(env.greg, HexagonCPU, NUM_GREGS),
         VMSTATE_UINT32(env.tlb_lock_state, HexagonCPU),
         VMSTATE_UINT32(env.k0_lock_state, HexagonCPU),

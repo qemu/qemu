@@ -30,7 +30,7 @@ typedef struct HexagonHLXContext HexagonHLXContext;
 #ifndef CONFIG_USER_ONLY
 #define NUM_GREGS 32
 #define GREG_WRITES_MAX 2
-#define NUM_SREGS 106
+#define NUM_SREGS 121
 #define SREG_WRITES_MAX 2
 #endif
 

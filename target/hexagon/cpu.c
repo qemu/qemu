@@ -118,7 +118,10 @@ const char * const hexagon_sregnames[] = {
     "commit14t",  "commit15t",  "commit16t",  "pcycle9t",   "pcycle10t",
     "pcycle11t",  "pcycle12t",  "pcycle13t",  "pcycle14t",  "pcycle15t",
     "pcycle16t",  "ipend",      "iad",        "isdbst1",    "isdbst2",
-    "brkptinfo1",
+    "brkptinfo1", "s106",       "s107",       "s108",       "s109",
+    "s110",       "pmuevtcfg2", "s112",       "s113",       "s114",
+    "s115",       "pmucnt8",    "pmucnt9",    "pmucnt10",   "pmucnt11",
+    "pmustid2",
 };
 
 G_STATIC_ASSERT(NUM_SREGS == ARRAY_SIZE(hexagon_sregnames));
@@ -130,7 +133,7 @@ const char * const hexagon_gregnames[] = {
     "gpcycle6t",  "gpmucnt4",  "gpmucnt5",  "gpmucnt6",  "gpmucnt7",
     "gcommit7t",  "gcommit8t", "gpcycle7t", "gpcycle8t", "gpcyclelo",
     "gpcyclehi",  "gpmucnt0",  "gpmucnt1",  "gpmucnt2",  "gpmucnt3",
-    "g30",        "g31",
+    "gpmucnt8",   "gpmucnt9",
 };
 #endif
 /*
