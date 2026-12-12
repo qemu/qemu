@@ -95,6 +95,44 @@ static void test_qf32(void)
     check_output_w(__LINE__, 3);
 }
 
+/*
+ * A negative power of two is representable with the exponent below, so it is
+ * the exponent of a sum with a zero, as in the negation of a value that rounds
+ * up to a power of two.  Each result is checked as it is stored.
+ */
+static void test_qf_negative_power_of_two(void)
+{
+    asm volatile(
+        "r0 = #0x3c013c01\n"
+        "v1 = vsplat(r0)\n"
+        "r0 = #0x03ff03ff\n"
+        "v2 = vsplat(r0)\n"
+        "v0.qf16 = vmpy(v2.hf, v1.hf)\n"
+        "v3.qf16 = vneg(v0.qf16)\n"
+        "r0 = #0x80000000\n"
+        "v1 = vsplat(r0)\n"
+        "r0 = #0x3f800001\n"
+        "v2 = vsplat(r0)\n"
+        "v4.qf32 = vmpy(v1.sf, v2.sf)\n"
+        "r0 = #0x00000001\n"
+        "v1 = vsplat(r0)\n"
+        "r0 = #0x3f7fffff\n"
+        "v2 = vsplat(r0)\n"
+        "v5.qf32 = vmpy(v1.sf, v2.sf)\n"
+        "v6.qf32 = vsub(v4.qf32, v5.qf32)\n"
+        "vmemu(%[out0]) = v3\n"
+        "vmemu(%[out1]) = v6\n"
+        :
+        : [out0] "r"(&output[0]), [out1] "r"(&output[1])
+        : "r0", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "memory");
+
+    expect_h(0, 0x8000);
+    check_output_h(__LINE__, 1);
+    output[0] = output[1];
+    expect_w(0, 0x800000e9);
+    check_output_w(__LINE__, 1);
+}
+
 static void test_qf32_bf_conversion(void)
 {
     HVX_Vector one = Q6_V_vsplat_R(0x3c003c00);
@@ -309,6 +347,7 @@ static void test_qf_encoding(void)
         int op;
         uint16_t a, b, qf;
     } hf_cases[] = {
+        { QOP_ADD, 0xbc00, 0x0000, 0x800e },
         { QOP_ADD, 0x8400, 0x0000, 0xc001 },
         { QOP_ADD, 0xc000, 0x159a, 0x800f },
         { QOP_ADD, 0x0001, 0x0000, 0x0001 },
@@ -328,6 +367,7 @@ static void test_qf_encoding(void)
         int op;
         uint32_t a, b, qf;
     } sf_cases[] = {
+        { QOP_ADD, 0xbf800000, 0x00000000, 0x8000007e },
         { QOP_ADD, 0x80000001, 0x00000000, 0xffffff01 },
         { QOP_ADD, 0xbf800000, 0x3f800001, 0x0000007f },
         { QOP_SUB, 0xbf800000, 0xbf800000, 0x0000007f },
@@ -381,6 +421,7 @@ int main()
 {
     test_qf16();
     test_qf32();
+    test_qf_negative_power_of_two();
     test_qf32_bf_conversion();
     test_qf_zero_negative();
     test_qf_encoding();

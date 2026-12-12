@@ -476,10 +476,10 @@
             int rexp; \
             if ((A).exp > (B).exp) { \
                 rexp = pa.cls == float_class_zero ? (B).exp : \
-                       MAX(pa.exp - sub, (B).exp); \
+                       MAX(qfloat_leading_exp(A, pa) - sub, (B).exp); \
             } else { \
                 rexp = pb.cls == float_class_zero ? (A).exp : \
-                       MAX(pb.exp - sub, (A).exp); \
+                       MAX(qfloat_leading_exp(B, pb) - sub, (A).exp); \
             } \
             FloatParts64 pr = parts64_addsub(&pa, &pb, \
                                               &status, false); \

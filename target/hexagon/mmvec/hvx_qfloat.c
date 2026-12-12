@@ -150,6 +150,20 @@ FloatParts64 qfloat_unfloat_parts(unfloat u)
     return parts;
 }
 
+/*
+ * The exponent of the leading bit of a nonzero qfloat, for choosing the
+ * exponent of a sum.  A power of two that is negative as the significand
+ * stands, as opposed to by a deferred negation, is representable by the
+ * exponent below, as -2^n counts as having the exponent n - 1.
+ */
+int qfloat_leading_exp(unfloat u, FloatParts64 parts)
+{
+    bool power_of_two = parts.frac == UINT64_C(1) << 63;
+    bool negative_sig = parts.sign ^ u.sign;
+
+    return parts.exp - (power_of_two && negative_sig);
+}
+
 static void qfloat_apply_inexact(FloatParts64 *parts, uint8_t ext)
 {
     LREQ_t lreq = ext & EXT32_BITMASK;
@@ -252,8 +266,14 @@ uint64_t qfloat_round_ext_parts(unsigned size, FloatParts64 parts, int exp,
         }
         return qfloat_pack_ext(size, sig, MAX(exp, emin) + bias, lreq);
     }
+    /*
+     * A significand of -2 exactly is representable, so no need to move to
+     * the next exponent for it.
+     */
     neg_sig = parts.sign != deferred_sign;
-    if (parts.exp - exp >= 1) {
+    if (parts.exp - exp >= 1 &&
+        !(neg_sig && parts.exp - exp == 1 &&
+          parts.frac == UINT64_C(1) << 63)) {
         exp++;
     }
     if (exp > emax ||
