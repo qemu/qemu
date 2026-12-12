@@ -233,9 +233,10 @@ uint64_t qfloat_round_ext_parts(unsigned size, FloatParts64 parts, int exp,
     int bias = size == 32 ? BIAS_EXTQF32 : BIAS_QF16;
     int shift;
     uint64_t integer, discarded, mask;
-    bool half, sticky, increment;
-    uint64_t quarters, rq1, even;
-    int64_t sig;
+    bool half, sticky, increment, neg_sig;
+    uint64_t quarters;
+    int64_t sig, n, rq1, even;
+    unsigned frac_q;
     LREQ_t lreq = 0;
 
     if (parts.cls == float_class_zero) {
@@ -251,6 +252,7 @@ uint64_t qfloat_round_ext_parts(unsigned size, FloatParts64 parts, int exp,
         }
         return qfloat_pack_ext(size, sig, MAX(exp, emin) + bias, lreq);
     }
+    neg_sig = parts.sign != deferred_sign;
     if (parts.exp - exp >= 1) {
         exp++;
     }
@@ -284,39 +286,55 @@ uint64_t qfloat_round_ext_parts(unsigned size, FloatParts64 parts, int exp,
     }
     quarters = integer * 4 + (half ? 2 : 0) + (sticky ? 1 : 0);
 
+    /*
+     * The significand is rounded as a signed value, which is the negated
+     * one when the negation is deferred.  A negative value is rounded
+     * from the integer below it, so what is discarded mirrors that of its
+     * magnitude.
+     */
+    n = quarters >> 2;
+    frac_q = quarters & 3;
+    if (neg_sig) {
+        if (frac_q) {
+            n = -n - 1;
+            frac_q = 4 - frac_q;
+        } else {
+            n = -n;
+        }
+    }
+
     switch (mode) {
     case RND_TO_NEAREST_EVEN:
-        increment = (quarters & 3) >= ((quarters >> 2 & 1) ? 2 : 3);
+        increment = frac_q >= ((n & 1) ? 2 : 3);
         break;
     case RND_TO_ZERO:
         increment = false;
         break;
     case RND_TOWARDS_NEG_INF:
-        increment = parts.sign && (quarters & 3);
+        increment = parts.sign && frac_q;
         break;
     case RND_TOWARDS_POS_INF:
-        increment = !parts.sign && (quarters & 3);
+        increment = !parts.sign && frac_q;
         break;
     default:
         g_assert_not_reached();
     }
 
-    rq1 = (quarters >> 2) * 8 + increment * 4 +
-          (increment ^ ((quarters & 3) != 0)) * 2 + 1;
-    even = (rq1 >> 3) & ~UINT64_C(1);
+    /*
+     * In eighths of the L bit: the integer, the R and Q bits (R is a
+     * half and Q is a quarter) and the sticky eighth.
+     */
+    rq1 = n * 8 + increment * 4 + (increment ^ (frac_q != 0)) * 2 + 1;
+    if (deferred_sign) {
+        rq1 = -rq1;
+    }
+    even = rq1 >> 3;
+    even -= even & 1;
     rq1 -= even * 8 + 1;
     sig = even >> 1;
     lreq |= (rq1 >> 3) ? LREQ_L : 0;
     lreq |= ((rq1 >> 2) & 1) ? LREQ_R : 0;
     lreq |= ((rq1 >> 1) & 1) ? LREQ_Q : 0;
-
-    if (parts.sign) {
-        sig = ~sig;
-        lreq = negate_lreq(lreq);
-    }
-    if (deferred_sign) {
-        lreq = negate_lreq(lreq);
-    }
 
     return qfloat_pack_ext(size, sig, exp + bias, lreq);
 }
