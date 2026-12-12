@@ -39,6 +39,7 @@ typedef struct HexagonGlobalRegState HexagonGlobalRegState;
 typedef struct HexagonHVXContextState HexagonHVXContextState;
 typedef struct HexagonHLXState HexagonHLXState;
 typedef struct HexagonHMXContextState HexagonHMXContextState;
+typedef struct HexagonPMUState HexagonPMUState;
 
 #include "cpu-qom.h"
 #include "exec/cpu-common.h"
@@ -252,6 +253,7 @@ struct ArchCPU {
     uint32_t htid;
     HexL2VicInterface *l2vic;
     HexagonHLXState *hlx;
+    HexagonPMUState *pmu;
 #endif
     HmxState *hmx;
     HmxConfig hmx_cfg;

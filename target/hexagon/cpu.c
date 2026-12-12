@@ -47,6 +47,7 @@
 #include "hw/hexagon/hexagon_globalreg.h"
 #include "hw/hexagon/hexagon_hvx_context.h"
 #include "hw/hexagon/hexagon_hmx_context.h"
+#include "hw/hexagon/hexagon_pmu.h"
 #endif
 
 static ObjectClass *hexagon_cpu_class_by_name(const char *cpu_model)
@@ -76,6 +77,8 @@ static const Property hexagon_cpu_properties[] = {
     DEFINE_PROP_UINT32("htid", HexagonCPU, htid, 0),
     DEFINE_PROP_LINK("hlx", HexagonCPU, hlx,
                      TYPE_HEXAGON_HLX, HexagonHLXState *),
+    DEFINE_PROP_LINK("pmu", HexagonCPU, pmu, TYPE_HEXAGON_PMU,
+                     HexagonPMUState *),
 #endif
     DEFINE_PROP_BOOL("lldb-compat", HexagonCPU, cfg.lldb_compat, false),
     DEFINE_PROP_UNSIGNED("lldb-stack-adjust", HexagonCPU, cfg.lldb_stack_adjust,
