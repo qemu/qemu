@@ -4,6 +4,8 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+import threading
+
 from qemu_test import QemuSystemTest, Asset
 from qemu_test.cmd import wait_for_console_pattern
 
@@ -21,16 +23,34 @@ class ArchTestsUart(QemuSystemTest):
 
     ASSET_TARBALL = Asset(
         "https://github.com/qualcomm/qemu-hexagon-testing/releases/"
-        "download/v0.3.1/arch_tests_uart.tar.gz",
-        "1baba59ad29c24a3d38043cc9f6846fd"
-        "fd3f88e8b67501c13722916c6c744c3c",
+        "download/v0.3.7/arch_tests_uart.tar.gz",
+        "a4cb961dadd49998429f37a1a7b6c8c2"
+        "9cfe88dc5dc08268a82b05d99d026eba",
     )
     ASSET_SEMIHOSTING_TARBALL = Asset(
         "https://github.com/qualcomm/qemu-hexagon-testing/releases/"
-        "download/v0.3.1/arch_tests_semihosting.tar.gz",
-        "37b460146e7a2a6898ba6454dfea7e1c"
-        "64053b31e8e3acf7c97e7e82209b6bda",
+        "download/v0.3.7/arch_tests_semihosting.tar.gz",
+        "4fd19b3b944978ce05638d9eb20b6899"
+        "49f57725a5bf4a3a5116dbfeb0d4d8d9",
     )
+
+    def launch_and_wait_for_pass(self) -> None:
+        """
+        Run the guest until it prints PASS on the console.
+
+        Start the guest paused and read the console while resuming it.  This
+        prevents a full console socket from blocking the guest while it holds
+        the BQL and prevents QMP from replying.
+        """
+        self.vm.add_args("-S")
+        self.vm.launch()
+        resume = threading.Thread(target=self.vm.cmd, args=("cont",),
+                                  daemon=True)
+        resume.start()
+        try:
+            wait_for_console_pattern(self, "PASS")
+        finally:
+            resume.join(timeout=30)
 
     def run_uart_test(self, test_name: str,
                       machine: str = "virt") -> None:
@@ -44,8 +64,7 @@ class ArchTestsUart(QemuSystemTest):
         self.vm.set_console()
         self.set_vm_arg("-display", "none")
         self.set_vm_arg("-kernel", target_bin)
-        self.vm.launch()
-        wait_for_console_pattern(self, "PASS")
+        self.launch_and_wait_for_pass()
 
     def run_semihosting_test(self, test_name: str,
                              machine: str = "V81QA_1") -> None:
@@ -56,8 +75,7 @@ class ArchTestsUart(QemuSystemTest):
         self.vm.set_console(semihosting=True)
         self.set_vm_arg("-display", "none")
         self.set_vm_arg("-kernel", target_bin)
-        self.vm.launch()
-        wait_for_console_pattern(self, "PASS")
+        self.launch_and_wait_for_pass()
 
     def test_exceptions(self) -> None:
         """Tests exception delivery for trap instructions, privilege
@@ -127,6 +145,12 @@ class ArchTestsUart(QemuSystemTest):
         raised when SSR:XE is clear.
         """
         self.run_uart_test("test_hvx_context")
+
+    def test_pmu(self) -> None:
+        """Tests v85 PMU register access and events for packets, memory,
+        HVX, guest mode, and user mode.
+        """
+        self.run_semihosting_test("test_pmu", machine="V85QA_1")
 
 
 if __name__ == "__main__":
