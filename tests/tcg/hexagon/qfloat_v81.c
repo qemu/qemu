@@ -362,6 +362,9 @@ static void test_qf_encoding(void)
         { QOP_MPY, 0xbc00, 0x3c00, 0xbfef },
         { QOP_MPY, 0xbc01, 0x3c03, 0xbfaf },
         { QOP_MPY, 0x0001, 0xdc00, 0xffe9 },
+        /* 2^16 is too large, and so is -2^16 */
+        { QOP_MPY, 0x5c00, 0x5c00, 0x7fff },
+        { QOP_MPY, 0xdc00, 0x5c00, 0x801f },
     };
     static const struct {
         int op;

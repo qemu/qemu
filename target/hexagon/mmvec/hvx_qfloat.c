@@ -276,8 +276,15 @@ uint64_t qfloat_round_ext_parts(unsigned size, FloatParts64 parts, int exp,
           parts.frac == UINT64_C(1) << 63)) {
         exp++;
     }
+    /*
+     * The largest exponent only holds a significand less than one, which
+     * is also what a negative one must be, less or equal to -1.
+     */
     if (exp > emax ||
-        (exp == emax && parts.frac > (UINT64_C(1) << 63))) {
+        (exp == emax &&
+         (parts.exp > exp ||
+          (parts.exp == exp &&
+           (!neg_sig || parts.frac > (UINT64_C(1) << 63)))))) {
         return qfloat_ext_overflow(size, parts.sign, mode);
     }
     if (exp < emin) {
