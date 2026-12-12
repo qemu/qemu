@@ -96,6 +96,64 @@ static void test_qf32(void)
 }
 
 /*
+ * The maximum and the minimum with a NaN is a NaN of all ones, of the sign
+ * of the NaN, and for NaNs of both signs it is the one that the order of the
+ * NaNs gives: +NaN is the maximum and -NaN is the minimum.
+ */
+static void test_vmax_vmin_nan(void)
+{
+    asm volatile(
+        "r0 = #0x3f800000\n"
+        "v1 = vsplat(r0)\n"
+        "r0 = #0x7fc00000\n"
+        "v2 = vsplat(r0)\n"
+        "r0 = #0xffc00000\n"
+        "v3 = vsplat(r0)\n"
+        "v4.sf = vmax(v1.sf, v3.sf)\n"
+        "v5.sf = vmin(v1.sf, v2.sf)\n"
+        "v6.sf = vmax(v2.sf, v3.sf)\n"
+        "v7.sf = vmin(v2.sf, v3.sf)\n"
+        "vmemu(%[out0]) = v4\n"
+        "vmemu(%[out1]) = v5\n"
+        "vmemu(%[out2]) = v6\n"
+        "vmemu(%[out3]) = v7\n"
+        "r0 = #0x3c003c00\n"
+        "v1 = vsplat(r0)\n"
+        "r0 = #0x7e007e00\n"
+        "v2 = vsplat(r0)\n"
+        "r0 = #0xfe00fe00\n"
+        "v3 = vsplat(r0)\n"
+        "v4.hf = vmax(v1.hf, v3.hf)\n"
+        "v5.hf = vmin(v1.hf, v2.hf)\n"
+        "v6.hf = vmax(v2.hf, v3.hf)\n"
+        "v7.hf = vmin(v2.hf, v3.hf)\n"
+        "vmemu(%[out4]) = v4\n"
+        "vmemu(%[out5]) = v5\n"
+        "vmemu(%[out6]) = v6\n"
+        "vmemu(%[out7]) = v7\n"
+        :
+        : [out0] "r"(&output[0]), [out1] "r"(&output[1]),
+          [out2] "r"(&output[2]), [out3] "r"(&output[3]),
+          [out4] "r"(&output[4]), [out5] "r"(&output[5]),
+          [out6] "r"(&output[6]), [out7] "r"(&output[7])
+        : "r0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "memory");
+
+    expect_w(0, 0xffffffff);
+    expect_w(1, 0x7fffffff);
+    expect_w(2, 0x7fffffff);
+    expect_w(3, 0xffffffff);
+    check_output_w(__LINE__, 4);
+    for (int i = 0; i < 4; i++) {
+        output[i] = output[4 + i];
+    }
+    expect_h(0, 0xffff);
+    expect_h(1, 0x7fff);
+    expect_h(2, 0x7fff);
+    expect_h(3, 0xffff);
+    check_output_h(__LINE__, 4);
+}
+
+/*
  * The exponent of the NaNs and infinities of qf16: a negative one is a qf16
  * value with the sign bit set, which must not be extended to more than 16 bits.
  */
@@ -578,6 +636,7 @@ int main()
     test_qf32();
     test_qf_negative_power_of_two();
     test_qf16_ilog2_nan_inf();
+    test_vmax_vmin_nan();
     test_qf32_bf_conversion();
     test_qf_zero_negative();
     test_qf_encoding();
