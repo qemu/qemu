@@ -865,6 +865,7 @@ static void gen_start_packet(DisasContext *ctx)
          check_for_attrib(&ctx->pkt, A_GUEST) ||
          check_for_attrib(&ctx->pkt, A_LOAD) ||
          check_for_attrib(&ctx->pkt, A_STORE) ||
+         check_for_attrib(&ctx->pkt, A_CVI_VM) ||
          check_for_attrib(&ctx->pkt, A_HMX) ||
          pkt_reads_upmucnt(&ctx->pkt))) {
         gen_pmu_flush(ctx);
@@ -1429,9 +1430,36 @@ static void update_pmu_counters(DisasContext *ctx)
                 pend->committed_stores++;
             }
         }
+        if (!GET_ATTRIB(opcode, A_CVI)) {
+            continue;
+        }
+        /*
+         * Double-vector ops occupy two pipes of their kind.  Ops that can
+         * use more than one kind of pipe aren't attributed to any, as decode
+         * attributes alone don't say which pipe executes them.
+         */
+        if (GET_ATTRIB(opcode, A_CVI_VA)) {
+            pend->hvx_pipe_alu++;
+        } else if (GET_ATTRIB(opcode, A_CVI_VA_DV)) {
+            pend->hvx_pipe_alu += 2;
+        } else if (GET_ATTRIB(opcode, A_CVI_VX)) {
+            pend->hvx_pipe_mpy++;
+        } else if (GET_ATTRIB(opcode, A_CVI_VX_DV)) {
+            pend->hvx_pipe_mpy += 2;
+        } else if (GET_ATTRIB(opcode, A_CVI_VS)) {
+            pend->hvx_pipe_shift++;
+        } else if (GET_ATTRIB(opcode, A_CVI_VP)) {
+            pend->hvx_pipe_perm++;
+        }
     }
 
     pend->num_packets++;
+    if (ctx->hvx_coproc_enabled) {
+        pend->xe_packets++;
+    }
+    if (ctx->pkt.pkt_has_hvx) {
+        pend->hvx_packets++;
+    }
 }
 #endif
 

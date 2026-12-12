@@ -163,9 +163,15 @@ typedef struct HexagonHVXContext {
  */
 #define HEX_PMU_TALLIES(X) \
     X(num_packets) \
+    X(xe_packets) \
     X(committed_loads) \
     X(committed_stores) \
-    X(committed_memops)
+    X(committed_memops) \
+    X(hvx_packets) \
+    X(hvx_pipe_alu) \
+    X(hvx_pipe_mpy) \
+    X(hvx_pipe_shift) \
+    X(hvx_pipe_perm)
 
 #define HEX_PMU_TALLY_FIELD(f) uint32_t f;
 #define NUM_PMU_TALLIES \

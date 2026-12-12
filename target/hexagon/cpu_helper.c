@@ -112,6 +112,8 @@ static uint32_t hexagon_pmu_event_stats(CPUHexagonState *env, int event)
 
     case COMMITTED_PKT_ANY:
         return pmu_sum_all(PMU_TALLY_INDEX(num_packets));
+    case HVX_PKT:
+        return pmu_sum_all(PMU_TALLY_INDEX(hvx_packets));
 
     case COMMITTED_PKT_T0:
     case COMMITTED_PKT_T1:
@@ -147,6 +149,16 @@ static uint32_t hexagon_pmu_event_stats(CPUHexagonState *env, int event)
         return pmu_sum_all(PMU_TALLY_INDEX(committed_stores));
     case COMMITTED_MEMOP:
         return pmu_sum_all(PMU_TALLY_INDEX(committed_memops));
+    case HVX_PKT_THREAD:
+        return env->pmu_tally.xe_packets;
+    case HVXPIPE_ALU:
+        return pmu_sum_all(PMU_TALLY_INDEX(hvx_pipe_alu));
+    case HVXPIPE_MPY:
+        return pmu_sum_all(PMU_TALLY_INDEX(hvx_pipe_mpy));
+    case HVXPIPE_SHIFT:
+        return pmu_sum_all(PMU_TALLY_INDEX(hvx_pipe_shift));
+    case HVXPIPE_PERM:
+        return pmu_sum_all(PMU_TALLY_INDEX(hvx_pipe_perm));
 
     default:
         return 0;
