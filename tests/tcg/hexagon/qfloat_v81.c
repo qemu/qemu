@@ -133,13 +133,23 @@ static void test_qf_negative_power_of_two(void)
     check_output_w(__LINE__, 1);
 }
 
+/*
+ * The qf32 pair must go from the multiply to the conversion without the
+ * compiler copying or spilling it: a copy of a qf register is not a qf value
+ * and some compilers convert it to sf around the copy, which gives a
+ * different result.
+ */
 static void test_qf32_bf_conversion(void)
 {
-    HVX_Vector one = Q6_V_vsplat_R(0x3c003c00);
-    HVX_VectorPair qf = Q6_Wqf32_vmpy_VhfVhf(one, one);
-    HVX_Vector result = Q6_Vbf_equals_Wqf32(qf);
-
-    memcpy(output, &result, sizeof(result));
+    asm volatile(
+        "r0 = #0x3c003c00\n"
+        "v0 = vsplat(r0)\n"
+        "v3:2.qf32 = vmpy(v0.hf, v0.hf)\n"
+        "v4.bf = v3:2.qf32\n"
+        "vmemu(%[out]) = v4\n"
+        :
+        : [out] "r"(&output[0])
+        : "r0", "v0", "v2", "v3", "v4", "memory");
     for (int i = 0; i < MAX_VEC_SIZE_BYTES / 2; i++) {
         expect[0].uh[i] = 0x3f80;
     }
