@@ -103,7 +103,7 @@ static FloatParts64 qfloat_unpack_ext_parts(unsigned size, uint32_t value,
     int exp;
     unsigned precision;
     uint64_t frac;
-    bool sign;
+    bool sign, neg;
 
     if (size == 32) {
         LREQ_t lreq = ext & EXT32_BITMASK;
@@ -111,6 +111,7 @@ static FloatParts64 qfloat_unpack_ext_parts(unsigned size, uint32_t value,
         /* L is the low bit of the signed 24-bit significand. */
         sig = (sextract32(value, 7, 25) & ~1) | !!(lreq & LREQ_L);
         /* The R bit is encoded as a deferred negation. */
+        neg = sig < 0;
         sig += !!(lreq & LREQ_R);
         sign = sig < 0;
         exp = ((((value & 0xff) | (!!(lreq & LREQ_E) << 8)) - 128) &
@@ -120,6 +121,7 @@ static FloatParts64 qfloat_unpack_ext_parts(unsigned size, uint32_t value,
         LREQ_t lreq = (ext & EXT16_BITMASK) << 2;
 
         sig = (sextract32(value, 4, 12) & ~1) | !!(lreq & LREQ_L);
+        neg = sig < 0;
         sig += !!(lreq & LREQ_R);
         sign = sig < 0;
         exp = (value & 0x1f) - BIAS_QF16;
@@ -127,7 +129,8 @@ static FloatParts64 qfloat_unpack_ext_parts(unsigned size, uint32_t value,
     }
 
     if (sig == 0) {
-        return (FloatParts64) { .cls = float_class_zero };
+        /* A zero keeps the sign of the significand it was encoded with. */
+        return (FloatParts64) { .cls = float_class_zero, .sign = neg };
     }
 
     frac = sig < 0 ? -(int64_t)sig : sig;
@@ -236,12 +239,17 @@ uint64_t qfloat_round_ext_parts(unsigned size, FloatParts64 parts, int exp,
     LREQ_t lreq = 0;
 
     if (parts.cls == float_class_zero) {
-        exp = emin + bias;
-        if (size == 32) {
-            return (uint64_t)(exp & 0xff) << 4 |
-                   (((exp >> 8) & 1) << 1) | 7;
+        /*
+         * A zero is a null significand (all ones for a negative zero) with
+         * the exponent of the operation and no rounding bits.
+         */
+        lreq = 0;
+        sig = 0;
+        if (deferred_sign) {
+            sig = ~sig;
+            lreq = negate_lreq(lreq);
         }
-        return (uint64_t)(exp & 0x1f) << 2 | 3;
+        return qfloat_pack_ext(size, sig, MAX(exp, emin) + bias, lreq);
     }
     if (parts.exp - exp >= 1) {
         exp++;

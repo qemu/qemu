@@ -474,14 +474,12 @@
             float_status status = { 0 }; \
             int sub = pa.sign ^ pb.sign; \
             int rexp; \
-            if (pa.cls == float_class_zero) { \
-                rexp = (B).exp; \
-            } else if (pb.cls == float_class_zero) { \
-                rexp = (A).exp; \
-            } else if ((A).exp > (B).exp) { \
-                rexp = MAX(pa.exp - sub, (B).exp); \
+            if ((A).exp > (B).exp) { \
+                rexp = pa.cls == float_class_zero ? (B).exp : \
+                       MAX(pa.exp - sub, (B).exp); \
             } else { \
-                rexp = MAX(pb.exp - sub, (A).exp); \
+                rexp = pb.cls == float_class_zero ? (A).exp : \
+                       MAX(pb.exp - sub, (A).exp); \
             } \
             FloatParts64 pr = parts64_addsub(&pa, &pb, \
                                               &status, false); \
@@ -507,7 +505,9 @@
             FloatParts64 pa = qfloat_unfloat_parts(A); \
             FloatParts64 pb = qfloat_unfloat_parts(B); \
             float_status status = { 0 }; \
-            int rexp = (A).exp + (B).exp; \
+            int rexp = pa.cls == float_class_zero || \
+                       pb.cls == float_class_zero ? \
+                       E_MIN_EXTQF##SIZE : (A).exp + (B).exp; \
             bool defer = (A).sign ^ (B).sign ^ (A).parts.sign ^ \
                          (B).parts.sign ^ \
                          ((A).parts.sign && (B).parts.sign); \
