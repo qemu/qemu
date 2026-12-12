@@ -1086,6 +1086,12 @@ static void HP_A400_machine_init_class_init(ObjectClass *oc, const void *data)
  */
 static GlobalProperty hp_715_scsi_quirks[] = {
     { "scsi-hd", "quirk_mode_page_no_flexible_disk", "on" },
+    { "scsi-hd", "vendor", "SEAGATE" },
+    { "scsi-hd", "product", "ST12400N" }, /* at least 4194685 sectors */
+    { "scsi-hd", "ver", "8720" },
+    { "scsi-cd", "vendor", "TOSHIBA" },
+    { "scsi-cd", "product", "CD-ROM XM-5401TA" },
+    { "scsi-cd", "ver", "1036" },
 };
 
 static void HP_715_machine_init_class_init(ObjectClass *oc, const void *data)
