@@ -160,6 +160,25 @@ static uint32_t hexagon_pmu_event_stats(CPUHexagonState *env, int event)
     case HVXPIPE_PERM:
         return pmu_sum_all(PMU_TALLY_INDEX(hvx_pipe_perm));
 
+    case HLXFIFO_PKT:
+        return pmu_sum_all(PMU_TALLY_INDEX(hlx_packets));
+    case HLXSLOT_ALU:
+        return pmu_sum_all(PMU_TALLY_INDEX(hlx_slot_alu));
+    case HLXSLOT_SHIFT:
+        return pmu_sum_all(PMU_TALLY_INDEX(hlx_slot_shift));
+    case HLXSLOT_MPY:
+        return pmu_sum_all(PMU_TALLY_INDEX(hlx_slot_mpy));
+    case HLXSLOT_LD:
+        return pmu_sum_all(PMU_TALLY_INDEX(hlx_slot_ld));
+    case HLXSLOT_ST:
+        return pmu_sum_all(PMU_TALLY_INDEX(hlx_slot_st));
+    case HLXLD:
+        return pmu_sum_all(PMU_TALLY_INDEX(hlx_slot_ld)) *
+               (HLX_VEC_SIZE_BYTES / HLX_PMU_BEAT_BYTES);
+    case HLXST:
+        return pmu_sum_all(PMU_TALLY_INDEX(hlx_slot_st)) *
+               (HLX_VEC_SIZE_BYTES / HLX_PMU_BEAT_BYTES);
+
     default:
         return 0;
     }

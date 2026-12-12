@@ -866,6 +866,7 @@ static void gen_start_packet(DisasContext *ctx)
          check_for_attrib(&ctx->pkt, A_LOAD) ||
          check_for_attrib(&ctx->pkt, A_STORE) ||
          check_for_attrib(&ctx->pkt, A_CVI_VM) ||
+         check_for_attrib(&ctx->pkt, A_HLX_MEM) ||
          check_for_attrib(&ctx->pkt, A_HMX) ||
          pkt_reads_upmucnt(&ctx->pkt))) {
         gen_pmu_flush(ctx);
@@ -1430,6 +1431,23 @@ static void update_pmu_counters(DisasContext *ctx)
                 pend->committed_stores++;
             }
         }
+        if (GET_ATTRIB(opcode, A_HLX)) {
+            /* The HLX pipes are the slots the instruction is restricted to. */
+            if (GET_ATTRIB(opcode, A_HLX_MEM)) {
+                if (GET_ATTRIB(opcode, A_LOAD)) {
+                    pend->hlx_slot_ld++;
+                } else if (GET_ATTRIB(opcode, A_STORE)) {
+                    pend->hlx_slot_st++;
+                }
+            } else if (GET_ATTRIB(opcode, A_HLX_MPY)) {
+                pend->hlx_slot_mpy++;
+            } else if (GET_ATTRIB(opcode, A_HLX_SHIFT)) {
+                pend->hlx_slot_shift++;
+            } else if (GET_ATTRIB(opcode, A_HLX_COMMON_ALU)) {
+                pend->hlx_slot_alu++;
+            }
+            continue;
+        }
         if (!GET_ATTRIB(opcode, A_CVI)) {
             continue;
         }
@@ -1459,6 +1477,9 @@ static void update_pmu_counters(DisasContext *ctx)
     }
     if (ctx->pkt.pkt_has_hvx) {
         pend->hvx_packets++;
+    }
+    if (ctx->pkt.pkt_has_hlx) {
+        pend->hlx_packets++;
     }
 }
 #endif

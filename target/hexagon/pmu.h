@@ -38,6 +38,14 @@ enum {
     HVXPIPE_MPY = 0x129,
     HVXPIPE_SHIFT = 0x12a,
     HVXPIPE_PERM = 0x12b,
+    HLXFIFO_PKT = 0x1a2,
+    HLXLD = 0x1a6,
+    HLXST = 0x1aa,
+    HLXSLOT_ALU = 0x1af,
+    HLXSLOT_SHIFT = 0x1b0,
+    HLXSLOT_MPY = 0x1b1,
+    HLXSLOT_LD = 0x1b2,
+    HLXSLOT_ST = 0x1b3,
     CYCLES_1_HVX_CONTEXTS_RUNNING = 0x115,
     CYCLES_2_HVX_CONTEXTS_RUNNING = 0x116,
     CYCLES_3_HVX_CONTEXTS_RUNNING = 0x117,
@@ -73,7 +81,22 @@ enum {
     DECL_PMU_EVENT(HVXPIPE_ALU,        0x128) \
     DECL_PMU_EVENT(HVXPIPE_MPY,        0x129) \
     DECL_PMU_EVENT(HVXPIPE_SHIFT,      0x12a) \
-    DECL_PMU_EVENT(HVXPIPE_PERM,       0x12b)
+    DECL_PMU_EVENT(HVXPIPE_PERM,       0x12b) \
+    DECL_PMU_EVENT(HLXFIFO_PKT,        0x1a2) \
+    DECL_PMU_EVENT(HLXLD,              0x1a6) \
+    DECL_PMU_EVENT(HLXST,              0x1aa) \
+    DECL_PMU_EVENT(HLXSLOT_ALU,        0x1af) \
+    DECL_PMU_EVENT(HLXSLOT_SHIFT,      0x1b0) \
+    DECL_PMU_EVENT(HLXSLOT_MPY,        0x1b1) \
+    DECL_PMU_EVENT(HLXSLOT_LD,         0x1b2) \
+    DECL_PMU_EVENT(HLXSLOT_ST,         0x1b3)
+
+/*
+ * HLXLD/HLXST count in units of one HVX-sized beat, so a full HLX vector
+ * access adds HLX_VEC_SIZE_BYTES / HLX_PMU_BEAT_BYTES to the event, as in
+ * the reference simulator.
+ */
+#define HLX_PMU_BEAT_BYTES 128
 
 #define NUM_PMU_CTRS 12
 
