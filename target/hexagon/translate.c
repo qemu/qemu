@@ -412,6 +412,27 @@ static bool has_sreg_write_ends_tb(Packet const *pkt)
     }
     return false;
 }
+
+/* Does the packet read a UPMUCNT register, alone or as part of a pair? */
+static bool pkt_reads_upmucnt(Packet const *pkt)
+{
+    for (int i = 0; i < pkt->num_insns; i++) {
+        Insn const *insn = &pkt->insn[i];
+        int reg_num = insn->regno[1] + HEX_REG_SA0;
+
+        if (insn->opcode == A2_tfrcrr) {
+            if (reg_num >= HEX_REG_UPMUCNT0 && reg_num <= HEX_REG_UPMUCNT7) {
+                return true;
+            }
+        } else if (insn->opcode == A4_tfrcpp) {
+            if (reg_num + 1 >= HEX_REG_UPMUCNT0 &&
+                reg_num <= HEX_REG_UPMUCNT7) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 #endif
 
 static bool pkt_ends_tb(Packet *pkt)
@@ -834,16 +855,18 @@ static void gen_start_packet(DisasContext *ctx)
 
 #ifndef CONFIG_USER_ONLY
     /*
-     * Privileged and guest instructions can read or write the PMU
-     * registers (or stop the thread), and a memory access can fault, which
-     * abandons the translation block, so make the tallies current first.
+     * Privileged and guest instructions and UPMUCNT reads can read or write
+     * the PMU registers (or stop the thread), and a memory access can fault,
+     * which abandons the translation block, so make the tallies current
+     * first.
      */
     if (ctx->pmu_enabled &&
         (check_for_attrib(&ctx->pkt, A_PRIV) ||
          check_for_attrib(&ctx->pkt, A_GUEST) ||
          check_for_attrib(&ctx->pkt, A_LOAD) ||
          check_for_attrib(&ctx->pkt, A_STORE) ||
-         check_for_attrib(&ctx->pkt, A_HMX))) {
+         check_for_attrib(&ctx->pkt, A_HMX) ||
+         pkt_reads_upmucnt(&ctx->pkt))) {
         gen_pmu_flush(ctx);
     }
 #endif
