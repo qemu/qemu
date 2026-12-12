@@ -478,6 +478,49 @@ static void test_qf32_to_sf_subnormal(void)
     }
 }
 
+/*
+ * Converting an hf value that has few significant bits to qf16 and back must
+ * give the same value, which checks the extension bits as well.
+ */
+static uint16_t small_hf(int code)
+{
+    int e = (code >> 3) & 0xf;
+    int frac = code & 7;
+    _Float16 h = e ? __builtin_scalbn(8 | frac, e - 10)
+                   : __builtin_scalbn(frac, -9);
+    uint16_t bits;
+
+    if (code & 0x80) {
+        h = -h;
+    }
+    memcpy(&bits, &h, sizeof(bits));
+    return bits;
+}
+
+static void test_qf16_hf_round_trip(void)
+{
+    for (int blk = 0; blk < 2; blk++) {
+        MMVector input;
+
+        for (int i = 0; i < MAX_VEC_SIZE_BYTES / 2; i++) {
+            int code = blk * MAX_VEC_SIZE_BYTES / 2 + i;
+
+            /* 0x80 would be negative zero */
+            input.uh[i] = code == 0x80 ? 0 : small_hf(code);
+            expect[0].uh[i] = input.uh[i];
+        }
+        asm volatile(
+            "v2 = vmemu(%[in])\n"
+            "v0.qf16 = v2.hf\n"
+            "v1.hf = v0.qf16\n"
+            "vmemu(%[out]) = v1\n"
+            :
+            : [in] "r"(&input), [out] "r"(&output[0])
+            : "v0", "v1", "v2", "memory");
+        check_output_uh(__LINE__, 1);
+    }
+}
+
 int main()
 {
     test_qf16();
@@ -487,6 +530,7 @@ int main()
     test_qf_zero_negative();
     test_qf_encoding();
     test_qf32_to_sf_subnormal();
+    test_qf16_hf_round_trip();
     test_vconv_qf16_f8();
     test_vconv_f8_qf16();
 

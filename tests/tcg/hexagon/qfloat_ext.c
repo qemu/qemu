@@ -2,9 +2,11 @@
  * Results of the QFloat arithmetic of v79 and later, whose qf32 and qf16
  * values carry extension bits that make their rounding exact.
  *
- * The cases check the sign of a zero, the exponent of a zero, the rounding
- * of an exact negative result and the rounding of a denormal IEEE result.  The
- * test must be run on a v79 or later CPU: the results of the earlier ones
+ * The explicit cases check the sign of a zero, the exponent of a zero, the
+ * rounding of an exact negative result, a significand of -2 and the rounding
+ * of a denormal IEEE result.  The sweep covers the same areas with random
+ * operands, and chains of ops that use the extension bits of earlier results.
+ * The test must be run on a v79 or later CPU: the results of the earlier ones
  * differ.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
@@ -154,6 +156,80 @@ static const struct {
     { 1, 0x8000, 0x0000, 0x8000 },
 };
 
+static uint64_t rng = 0x9e3779b97f4a7c15ULL;
+
+static uint32_t rnd(void)
+{
+    rng ^= rng << 13;
+    rng ^= rng >> 7;
+    rng ^= rng << 17;
+    return rng >> 16;
+}
+
+/* Zeros, denormals, and values of a few binades around 1 */
+static uint32_t rand_sf(void)
+{
+    uint32_t kind = rnd() % 8;
+    uint32_t sign = (rnd() & 1) << 31;
+    uint32_t frac = (rnd() & 1) ? 0 : rnd() & 0x7fffff;
+
+    if (kind == 0) {
+        return sign;
+    }
+    if (kind == 1) {
+        return sign | (rnd() & 0x7fffff);
+    }
+    return sign | ((124 + rnd() % 8) << 23) | frac;
+}
+
+static uint16_t rand_hf(void)
+{
+    uint32_t kind = rnd() % 8;
+    uint16_t sign = (rnd() & 1) << 15;
+    uint16_t frac = (rnd() & 1) ? 0 : rnd() & 0x3ff;
+
+    if (kind == 0) {
+        return sign;
+    }
+    if (kind == 1) {
+        return sign | (rnd() & 0x3ff);
+    }
+    return sign | ((12 + rnd() % 8) << 10) | frac;
+}
+
+static uint64_t fnv(uint64_t h, uint32_t w)
+{
+    return (h ^ w) * 0x100000001b3ULL;
+}
+
+static uint64_t sweep_sf(void)
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+
+    for (int i = 0; i < 1500; i++) {
+        uint32_t a = rand_sf(), b = rand_sf();
+
+        for (int op = ADD; op <= MPY_NEG; op++) {
+            h = fnv(h, sf_op(op, a, b));
+        }
+    }
+    return h;
+}
+
+static uint64_t sweep_hf(void)
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+
+    for (int i = 0; i < 1500; i++) {
+        uint16_t a = rand_hf(), b = rand_hf();
+
+        for (int op = ADD; op <= MPY_NEG; op++) {
+            h = fnv(h, hf_op(op, a, b));
+        }
+    }
+    return h;
+}
+
 int main(void)
 {
     /* The extension bits of the QFloat are those of v79 and later. */
@@ -177,6 +253,8 @@ int main(void)
         }
         check16(got, hf_cases[i].expect);
     }
+    check64(sweep_sf(), 0x0167b5de70d4eb4dULL);
+    check64(sweep_hf(), 0xbf3b283ad3bd7155ULL);
 
     puts(err ? "FAIL" : "PASS");
     return err ? 1 : 0;
