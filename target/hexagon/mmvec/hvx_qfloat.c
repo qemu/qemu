@@ -172,7 +172,12 @@ static void qfloat_apply_inexact(FloatParts64 *parts, uint8_t ext)
         !!(lreq & LREQ_R) == !!(lreq & LREQ_Q)) {
         return;
     }
-    if (!parts->sign) {
+    /*
+     * R set means the stored significand was rounded up, so the exact value
+     * is below it; Q set means it was rounded down.  Nudge the magnitude
+     * the matching way.
+     */
+    if (parts->sign == !!(lreq & LREQ_R)) {
         parts->frac |= 1;
     } else if (--parts->frac < (UINT64_C(1) << 63)) {
         parts->frac = parts->frac << 1 | 1;

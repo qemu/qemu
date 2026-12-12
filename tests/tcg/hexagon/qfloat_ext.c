@@ -2,9 +2,10 @@
  * Results of the QFloat arithmetic of v79 and later, whose qf32 and qf16
  * values carry extension bits that make their rounding exact.
  *
- * The cases check the sign of a zero, the exponent of a zero and the rounding
- * of an exact negative result.  The test must be run on a v79 or later CPU:
- * the results of the earlier ones differ.
+ * The cases check the sign of a zero, the exponent of a zero, the rounding
+ * of an exact negative result and the rounding of a denormal IEEE result.  The
+ * test must be run on a v79 or later CPU: the results of the earlier ones
+ * differ.
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -117,6 +118,7 @@ static const struct {
     { 2, 0x00000000, 0xbf800000, 0x80000000 },
     { 2, 0x00000000, 0x3f800000, 0x00000000 },
     { 2, 0x80000000, 0xbf800000, 0x00000000 },
+    { 2, 0x3e87ad30, 0x005163fe, 0x00159165 },
     { 0, 0x3f800000, 0xc0000000, 0xbf800000 },
     { 0, 0xc0000000, 0x00000000, 0xc0000000 },
     { 3, 0xbf800000, 0x3f800000, 0xc0000000 },
