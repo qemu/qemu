@@ -427,6 +427,7 @@ static void vfio_bars_finalize(VFIOPCIDevice *vdev)
     if (vdev->vga) {
         vfio_vga_quirk_finalize(vdev);
         g_free(vdev->vga);
+        vdev->vga = NULL;
     }
 }
 
@@ -876,11 +877,16 @@ bool vfio_pci_populate_device(VFIOPCIDevice *vdev, Error **errp)
 
 void vfio_pci_put_device(VFIOPCIDevice *vdev)
 {
+    VFIODevice *vbasedev = &vdev->vbasedev;
+
+    trace_vfio_pci_put_device(vbasedev->name);
     vfio_display_finalize(vdev);
     vfio_bars_finalize(vdev);
     vfio_cpr_pci_unregister_device(vdev);
     g_free(vdev->emulated_config_bits);
+    vdev->emulated_config_bits = NULL;
     g_free(vdev->rom);
+    vdev->rom = NULL;
     /*
      * XXX Leaking igd_opregion is not an oversight, we can't remove the
      * fw_cfg entry therefore leaking this allocation seems like the safest
@@ -893,6 +899,7 @@ void vfio_pci_put_device(VFIOPCIDevice *vdev)
 
     vfio_device_free_name(&vdev->vbasedev);
     g_free(vdev->msix);
+    vdev->msix = NULL;
 }
 
 void vfio_pci_config_register_vga(VFIOPCIDevice *vdev)
