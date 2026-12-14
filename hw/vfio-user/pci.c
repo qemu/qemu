@@ -353,7 +353,7 @@ static void vfio_user_pci_realize(PCIDevice *pdev, Error **errp)
         vfio_user_msix_setup(vdev);
     }
 
-    if (!vfio_pci_interrupt_setup(vdev, errp)) {
+    if (!vfio_pci_irq_setup(vdev, errp)) {
         goto out_teardown;
     }
 
