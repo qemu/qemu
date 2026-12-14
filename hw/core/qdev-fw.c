@@ -60,37 +60,30 @@ char *qdev_get_own_fw_dev_path_from_handler(BusState *bus, DeviceState *dev)
     return fw_path_provider_try_get_dev_path(obj, bus, dev);
 }
 
-static int qdev_get_fw_dev_path_helper(DeviceState *dev, char *p, int size)
+static void qdev_get_fw_dev_path_helper(DeviceState *dev, GString *p)
 {
-    int l = 0;
+    g_autofree char *d = NULL;
 
-    if (dev && dev->parent_bus) {
-        char *d;
-        l = qdev_get_fw_dev_path_helper(dev->parent_bus->parent, p, size);
-        d = qdev_get_fw_dev_path_from_handler(dev->parent_bus, dev);
-        if (!d) {
-            d = bus_get_fw_dev_path(dev->parent_bus, dev);
-        }
-        if (d) {
-            l += snprintf(p + l, size - l, "%s", d);
-            g_free(d);
-        } else {
-            return l;
-        }
+    if (!dev || !dev->parent_bus) {
+        return;
     }
-    l += snprintf(p + l , size - l, "/");
-
-    return l;
+    qdev_get_fw_dev_path_helper(dev->parent_bus->parent, p);
+    d = qdev_get_fw_dev_path_from_handler(dev->parent_bus, dev);
+    if (!d) {
+        d = bus_get_fw_dev_path(dev->parent_bus, dev);
+    }
+    if (!d) {
+        return;
+    }
+    g_string_append_c(p, '/');
+    g_string_append(p, d);
 }
 
 char *qdev_get_fw_dev_path(DeviceState *dev)
 {
-    char path[128];
-    int l;
+    GString *p = g_string_new(NULL);
 
-    l = qdev_get_fw_dev_path_helper(dev, path, 128);
+    qdev_get_fw_dev_path_helper(dev, p);
 
-    path[l - 1] = '\0';
-
-    return g_strdup(path);
+    return g_string_free(p, FALSE);
 }
