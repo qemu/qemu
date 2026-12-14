@@ -3216,27 +3216,6 @@ if spice.found()
     cc.has_function('spice_qxl_gl_scanout2', dependencies: spice))
 endif
 
-if host_os == 'windows'
-  mingw_has_setjmp_longjmp = cc.links('''
-    #include <setjmp.h>
-    #include <stddef.h>
-    int main(void) {
-      /*
-       * __mingw_longjmp is not always declared in setjmp header, but may be
-       * available at link time, from libmingwex.a.
-       */
-      extern void __attribute__((noreturn)) __mingw_longjmp(jmp_buf, int);
-      jmp_buf env;
-      _setjmpex(env, NULL);
-      __mingw_longjmp(env, 0);
-    }
-  ''', name: 'mingw setjmp and longjmp')
-
-  if cpu == 'aarch64' and not mingw_has_setjmp_longjmp
-    error('mingw must provide setjmp/longjmp for windows-arm64')
-  endif
-endif
-
 # Detect if ConvertStringToBSTR has been defined in _com_util namespace
 if host_os == 'windows' and 'cpp' in all_languages
   has_convert_string_to_bstr = cxx.links('''
