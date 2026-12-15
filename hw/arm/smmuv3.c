@@ -1664,7 +1664,10 @@ static MemTxResult smmu_writel(SMMUv3State *s, hwaddr offset,
         s->cr[1] = data;
         break;
     case A_CR2:
-        s->cr[2] = data;
+        if (!smmu_enabled(s)) {
+            /* SMMUEN is acknowledged synchronously in this model. */
+            s->cr[2] = data;
+        }
         break;
     case A_IRQ_CTRL:
         s->irq_ctrl = data;
