@@ -82,6 +82,7 @@ impl Timer {
                 attributes as c_int,
                 Some(timer_cb),
                 (opaque as *const T).cast::<c_void>() as *mut c_void,
+                ::core::ptr::null_mut(),
             )
         }
     }
