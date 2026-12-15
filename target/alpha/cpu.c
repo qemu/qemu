@@ -212,12 +212,11 @@ static void alpha_cpu_initfn(Object *obj)
     env->lock_addr = -1;
 
     /*
-     * TODO: this is incorrect. The Alpha Architecture Handbook version 4
-     * describes NaN propagation in section 4.7.10.4. We should prefer
-     * the operand in Fb (whether it is a QNaN or an SNaN), then the
-     * operand in Fa. That is float_2nan_prop_ba.
+     * The Alpha Architecture Handbook version 4 describes NaN propagation
+     * in section 4.7.10.4: prefer the operand in Fb, whether it is a QNaN
+     * or an SNaN, then the operand in Fa.
      */
-    set_float_2nan_prop_rule(float_2nan_prop_x87, &env->fp_status);
+    set_float_2nan_prop_rule(float_2nan_prop_ba, &env->fp_status);
     /* Default NaN: sign bit clear, msb frac bit set */
     set_float_default_nan_pattern(0b01000000, &env->fp_status);
     /* Decide tininess from the result rounded to the destination format. */
