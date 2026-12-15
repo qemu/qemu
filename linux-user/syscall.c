@@ -2440,16 +2440,18 @@ static abi_long do_setsockopt(int sockfd, int level, int optname,
                 if (!lock_user_struct(VERIFY_READ, tfprog, optval_addr, 0)) {
                     return -TARGET_EFAULT;
                 }
-                if (!lock_user_struct(VERIFY_READ, tfilter,
-                                      tswapal(tfprog->filter), 0)) {
+
+                fprog.len = tswap16(tfprog->len);
+                tfilter = lock_user(VERIFY_READ, tswapal(tfprog->filter),
+                                    fprog.len * sizeof(*tfilter), 1);
+                if (!tfilter) {
                     unlock_user_struct(tfprog, optval_addr, 1);
                     return -TARGET_EFAULT;
                 }
 
-                fprog.len = tswap16(tfprog->len);
                 filter = g_try_new(struct sock_filter, fprog.len);
                 if (filter == NULL) {
-                    unlock_user_struct(tfilter, tfprog->filter, 1);
+                    unlock_user(tfilter, tswapal(tfprog->filter), 0);
                     unlock_user_struct(tfprog, optval_addr, 1);
                     return -TARGET_ENOMEM;
                 }
@@ -2465,7 +2467,7 @@ static abi_long do_setsockopt(int sockfd, int level, int optname,
                                 SO_ATTACH_FILTER, &fprog, sizeof(fprog)));
                 g_free(filter);
 
-                unlock_user_struct(tfilter, tfprog->filter, 1);
+                unlock_user(tfilter, tswapal(tfprog->filter), 0);
                 unlock_user_struct(tfprog, optval_addr, 1);
                 return ret;
         }
