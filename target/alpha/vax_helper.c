@@ -24,6 +24,17 @@
 
 #define FP_STATUS (env->fp_status)
 
+/*
+ * The VAX instructions share fp_status with the IEEE ones but do not
+ * report exceptions. Discard the flags they raise, so that the next IEEE
+ * instruction does not see them.
+ */
+static uint64_t vax_result(CPUAlphaState *env, uint64_t r)
+{
+    set_float_exception_flags(0, &FP_STATUS);
+    return r;
+}
+
 
 /* F floating (VAX) */
 static uint64_t float32_to_f(float32 fa)
@@ -113,7 +124,7 @@ uint64_t HELPER(addf)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = f_to_float32(env, GETPC(), a);
     fb = f_to_float32(env, GETPC(), b);
     fr = float32_add(fa, fb, &FP_STATUS);
-    return float32_to_f(fr);
+    return vax_result(env, float32_to_f(fr));
 }
 
 uint64_t HELPER(subf)(CPUAlphaState *env, uint64_t a, uint64_t b)
@@ -123,7 +134,7 @@ uint64_t HELPER(subf)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = f_to_float32(env, GETPC(), a);
     fb = f_to_float32(env, GETPC(), b);
     fr = float32_sub(fa, fb, &FP_STATUS);
-    return float32_to_f(fr);
+    return vax_result(env, float32_to_f(fr));
 }
 
 uint64_t HELPER(mulf)(CPUAlphaState *env, uint64_t a, uint64_t b)
@@ -133,7 +144,7 @@ uint64_t HELPER(mulf)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = f_to_float32(env, GETPC(), a);
     fb = f_to_float32(env, GETPC(), b);
     fr = float32_mul(fa, fb, &FP_STATUS);
-    return float32_to_f(fr);
+    return vax_result(env, float32_to_f(fr));
 }
 
 uint64_t HELPER(divf)(CPUAlphaState *env, uint64_t a, uint64_t b)
@@ -143,7 +154,7 @@ uint64_t HELPER(divf)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = f_to_float32(env, GETPC(), a);
     fb = f_to_float32(env, GETPC(), b);
     fr = float32_div(fa, fb, &FP_STATUS);
-    return float32_to_f(fr);
+    return vax_result(env, float32_to_f(fr));
 }
 
 uint64_t HELPER(sqrtf)(CPUAlphaState *env, uint64_t t)
@@ -152,7 +163,7 @@ uint64_t HELPER(sqrtf)(CPUAlphaState *env, uint64_t t)
 
     ft = f_to_float32(env, GETPC(), t);
     fr = float32_sqrt(ft, &FP_STATUS);
-    return float32_to_f(fr);
+    return vax_result(env, float32_to_f(fr));
 }
 
 
@@ -240,7 +251,7 @@ uint64_t HELPER(addg)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = g_to_float64(env, GETPC(), a);
     fb = g_to_float64(env, GETPC(), b);
     fr = float64_add(fa, fb, &FP_STATUS);
-    return float64_to_g(fr);
+    return vax_result(env, float64_to_g(fr));
 }
 
 uint64_t HELPER(subg)(CPUAlphaState *env, uint64_t a, uint64_t b)
@@ -250,7 +261,7 @@ uint64_t HELPER(subg)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = g_to_float64(env, GETPC(), a);
     fb = g_to_float64(env, GETPC(), b);
     fr = float64_sub(fa, fb, &FP_STATUS);
-    return float64_to_g(fr);
+    return vax_result(env, float64_to_g(fr));
 }
 
 uint64_t HELPER(mulg)(CPUAlphaState *env, uint64_t a, uint64_t b)
@@ -260,7 +271,7 @@ uint64_t HELPER(mulg)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = g_to_float64(env, GETPC(), a);
     fb = g_to_float64(env, GETPC(), b);
     fr = float64_mul(fa, fb, &FP_STATUS);
-    return float64_to_g(fr);
+    return vax_result(env, float64_to_g(fr));
 }
 
 uint64_t HELPER(divg)(CPUAlphaState *env, uint64_t a, uint64_t b)
@@ -270,7 +281,7 @@ uint64_t HELPER(divg)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = g_to_float64(env, GETPC(), a);
     fb = g_to_float64(env, GETPC(), b);
     fr = float64_div(fa, fb, &FP_STATUS);
-    return float64_to_g(fr);
+    return vax_result(env, float64_to_g(fr));
 }
 
 uint64_t HELPER(sqrtg)(CPUAlphaState *env, uint64_t a)
@@ -279,7 +290,7 @@ uint64_t HELPER(sqrtg)(CPUAlphaState *env, uint64_t a)
 
     fa = g_to_float64(env, GETPC(), a);
     fr = float64_sqrt(fa, &FP_STATUS);
-    return float64_to_g(fr);
+    return vax_result(env, float64_to_g(fr));
 }
 
 uint64_t HELPER(cmpgeq)(CPUAlphaState *env, uint64_t a, uint64_t b)
@@ -289,11 +300,8 @@ uint64_t HELPER(cmpgeq)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = g_to_float64(env, GETPC(), a);
     fb = g_to_float64(env, GETPC(), b);
 
-    if (float64_eq_quiet(fa, fb, &FP_STATUS)) {
-        return 0x4000000000000000ULL;
-    } else {
-        return 0;
-    }
+    return vax_result(env, float64_eq_quiet(fa, fb, &FP_STATUS)
+                           ? 0x4000000000000000ULL : 0);
 }
 
 uint64_t HELPER(cmpgle)(CPUAlphaState *env, uint64_t a, uint64_t b)
@@ -303,11 +311,8 @@ uint64_t HELPER(cmpgle)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = g_to_float64(env, GETPC(), a);
     fb = g_to_float64(env, GETPC(), b);
 
-    if (float64_le(fa, fb, &FP_STATUS)) {
-        return 0x4000000000000000ULL;
-    } else {
-        return 0;
-    }
+    return vax_result(env, float64_le(fa, fb, &FP_STATUS)
+                           ? 0x4000000000000000ULL : 0);
 }
 
 uint64_t HELPER(cmpglt)(CPUAlphaState *env, uint64_t a, uint64_t b)
@@ -317,17 +322,14 @@ uint64_t HELPER(cmpglt)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = g_to_float64(env, GETPC(), a);
     fb = g_to_float64(env, GETPC(), b);
 
-    if (float64_lt(fa, fb, &FP_STATUS)) {
-        return 0x4000000000000000ULL;
-    } else {
-        return 0;
-    }
+    return vax_result(env, float64_lt(fa, fb, &FP_STATUS)
+                           ? 0x4000000000000000ULL : 0);
 }
 
 uint64_t HELPER(cvtqf)(CPUAlphaState *env, uint64_t a)
 {
     float32 fr = int64_to_float32(a, &FP_STATUS);
-    return float32_to_f(fr);
+    return vax_result(env, float32_to_f(fr));
 }
 
 uint64_t HELPER(cvtgf)(CPUAlphaState *env, uint64_t a)
@@ -337,18 +339,18 @@ uint64_t HELPER(cvtgf)(CPUAlphaState *env, uint64_t a)
 
     fa = g_to_float64(env, GETPC(), a);
     fr = float64_to_float32(fa, &FP_STATUS);
-    return float32_to_f(fr);
+    return vax_result(env, float32_to_f(fr));
 }
 
 uint64_t HELPER(cvtgq)(CPUAlphaState *env, uint64_t a)
 {
     float64 fa = g_to_float64(env, GETPC(), a);
-    return float64_to_int64_round_to_zero(fa, &FP_STATUS);
+    return vax_result(env, float64_to_int64_round_to_zero(fa, &FP_STATUS));
 }
 
 uint64_t HELPER(cvtqg)(CPUAlphaState *env, uint64_t a)
 {
     float64 fr;
     fr = int64_to_float64(a, &FP_STATUS);
-    return float64_to_g(fr);
+    return vax_result(env, float64_to_g(fr));
 }
