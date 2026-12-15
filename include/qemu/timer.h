@@ -4,6 +4,7 @@
 #include "qemu/bitops.h"
 #include "qemu/notify.h"
 #include "qemu/host-utils.h"
+#include "hw/qdev-core.h" /* for MemReentrancyGuard in 10.0.x */
 
 #define NANOSECONDS_PER_SECOND 1000000000LL
 
@@ -87,6 +88,7 @@ struct QEMUTimer {
     QEMUTimerCB *cb;
     void *opaque;
     QEMUTimer *next;
+    MemReentrancyGuard *reentrancy_guard;
     int attributes;
     int scale;
 };
