@@ -129,7 +129,8 @@ static void pnv_phb_realize(DeviceState *dev, Error **errp)
         phb_typename = g_strdup(TYPE_PNV_PHB5);
         break;
     default:
-        g_assert_not_reached();
+        error_setg(errp, "invalid PHB version %u", phb->version);
+        return;
     }
 
     phb->backend = object_new(phb_typename);
