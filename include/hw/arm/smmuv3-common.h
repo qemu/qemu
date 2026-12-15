@@ -411,6 +411,8 @@ REG32(EVENTQ_IRQ_CFG2,     0xbc)
 
 #define A_IDREGS           0xfd0
 
+#define SMMU_STRTAB_BASE_RESERVED       0x40FFFFFFFFFFFFC0
+
 /* Commands */
 
 typedef enum SMMUCommandType {
