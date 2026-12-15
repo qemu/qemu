@@ -128,10 +128,20 @@ typedef uint8_t float8_e5m2;
 
 /*
  * Software IEC/IEEE floating-point underflow tininess-detection mode.
+ *
+ * float_tininess_after_formatting considers a result tiny only if,
+ * rounded to the destination format, it is below the smallest normal
+ * number. After rounding instead rounds as if the exponent range were
+ * unbounded. The two differ for a result that rounds up to the smallest
+ * normal number.
+ * roundAndPackFloatx80() treats float_tininess_after_formatting as after
+ * rounding.
  */
 typedef enum __attribute__((__packed__)) {
     float_tininess_after_rounding,
     float_tininess_before_rounding,
+    float_tininess_after_formatting,
+    /* One value of the two-bit float_status::tininess field is unused. */
 } FloatTininess;
 
 /*
@@ -428,7 +438,7 @@ typedef struct float_status {
      * Items that, in general, will be set at cpu realization because
      * the behaviour is baked into the specific hardware implementation.
      */
-    FloatTininess tininess : 1;
+    FloatTininess tininess : 2;
     /* do we detect and flush denormal results before or after rounding? */
     bool ftz_before_rounding : 1;
     FloatSNaNRule float_snan_rule : 2;
