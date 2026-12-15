@@ -129,9 +129,10 @@ typedef uint8_t float8_e5m2;
 /*
  * Software IEC/IEEE floating-point underflow tininess-detection mode.
  */
-
-#define float_tininess_after_rounding  false
-#define float_tininess_before_rounding true
+typedef enum __attribute__((__packed__)) {
+    float_tininess_after_rounding,
+    float_tininess_before_rounding,
+} FloatTininess;
 
 /*
  *Software IEC/IEEE floating-point rounding mode.
@@ -333,12 +334,12 @@ typedef enum __attribute__((__packed__)) {
 /*
  * When flush_to_zero is set, should we detect denormal results to
  * be flushed before or after rounding? For most architectures this
- * should be set to match the tininess_before_rounding setting,
+ * should be set to match the tininess setting,
  * but a few architectures, e.g. MIPS MSA, detect FTZ before
  * rounding but tininess after rounding.
  *
  * This enum is arranged so that the default if the target doesn't
- * configure it matches the default for tininess_before_rounding
+ * configure it matches the default tininess setting
  * (i.e. "after rounding").
  */
 #define float_ftz_after_rounding   false
@@ -427,7 +428,7 @@ typedef struct float_status {
      * Items that, in general, will be set at cpu realization because
      * the behaviour is baked into the specific hardware implementation.
      */
-    bool tininess_before_rounding : 1;
+    FloatTininess tininess : 1;
     /* do we detect and flush denormal results before or after rounding? */
     bool ftz_before_rounding : 1;
     FloatSNaNRule float_snan_rule : 2;

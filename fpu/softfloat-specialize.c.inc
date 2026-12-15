@@ -81,7 +81,7 @@ this code that are retained.
 
 static inline bool get_tininess_before_rounding(const float_status *status)
 {
-    return status->tininess_before_rounding;
+    return status->tininess == float_tininess_before_rounding;
 }
 
 static inline bool get_ftz_before_rounding(const float_status *status)
