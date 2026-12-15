@@ -83,6 +83,23 @@ static float64 t_result(CPUAlphaState *env, float64 r)
     return r;
 }
 
+/*
+ * Under Linux, a denormal operand traps for software completion unless
+ * DNZ is set, and the kernel's emulation detects tininess after rounding.
+ * A tiny sum or difference is exact, so add and subtract need not set it.
+ */
+static void set_operand_tininess(CPUAlphaState *env, bool denormal)
+{
+#ifdef CONFIG_USER_ONLY
+    FloatTininess t = float_tininess_after_formatting;
+
+    if (unlikely(denormal) && !get_flush_inputs_to_zero(&FP_STATUS)) {
+        t = float_tininess_after_rounding;
+    }
+    set_float_detect_tininess(t, &FP_STATUS);
+#endif
+}
+
 static void fp_exc_raise1(CPUAlphaState *env, uintptr_t retaddr,
                           uint32_t exc, uint32_t regno, uint32_t hw_exc)
 {
@@ -284,6 +301,8 @@ uint64_t HELPER(muls)(CPUAlphaState *env, uint64_t a, uint64_t b)
 
     fa = s_to_float32(a);
     fb = s_to_float32(b);
+    set_operand_tininess(env, float32_is_denormal(fa) ||
+                              float32_is_denormal(fb));
     fr = float32_mul(fa, fb, &FP_STATUS);
     fr = s_result(env, fr);
 
@@ -296,6 +315,8 @@ uint64_t HELPER(divs)(CPUAlphaState *env, uint64_t a, uint64_t b)
 
     fa = s_to_float32(a);
     fb = s_to_float32(b);
+    set_operand_tininess(env, float32_is_denormal(fa) ||
+                              float32_is_denormal(fb));
     fr = float32_div(fa, fb, &FP_STATUS);
     fr = s_result(env, fr);
 
@@ -361,6 +382,8 @@ uint64_t HELPER(mult)(CPUAlphaState *env, uint64_t a, uint64_t b)
 
     fa = t_to_float64(a);
     fb = t_to_float64(b);
+    set_operand_tininess(env, float64_is_denormal(fa) ||
+                              float64_is_denormal(fb));
     fr = float64_mul(fa, fb, &FP_STATUS);
     fr = t_result(env, fr);
 
@@ -373,6 +396,8 @@ uint64_t HELPER(divt)(CPUAlphaState *env, uint64_t a, uint64_t b)
 
     fa = t_to_float64(a);
     fb = t_to_float64(b);
+    set_operand_tininess(env, float64_is_denormal(fa) ||
+                              float64_is_denormal(fb));
     fr = float64_div(fa, fb, &FP_STATUS);
     fr = t_result(env, fr);
 
@@ -462,6 +487,7 @@ uint64_t HELPER(cvtts)(CPUAlphaState *env, uint64_t a)
     float32 fr;
 
     fa = t_to_float64(a);
+    set_operand_tininess(env, float64_is_denormal(fa));
     fr = float64_to_float32(fa, &FP_STATUS);
     fr = s_result(env, fr);
 

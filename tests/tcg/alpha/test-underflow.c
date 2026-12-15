@@ -60,9 +60,18 @@ static uint64_t name(uint64_t a, uint64_t b)                            \
 
 OP(mult, "mult")
 OP(divt_d, "divt/d")
+OP(divt_sud, "divt/sud")
 OP(mulg, "mulg")
 OP(addt, "addt")
 OP(addt_sui, "addt/sui")
+
+static uint64_t cvtts_sud(uint64_t a)
+{
+    double r;
+
+    asm volatile("cvtts/sud %1,%0\n\ttrapb" : "=&f"(r) : "f"(from_bits(a)));
+    return to_bits(r);
+}
 
 static void check(const char *name, uint64_t r, uint64_t want_r,
                   uint64_t want_exc)
@@ -86,6 +95,30 @@ int main(void)
     set_fpcr(FPCR_DYN_PLUS);
     r = divt_d(D_MIN, 0x3ff0000000000001ULL);
     check("divt/d up", r, D_MIN, FPCR_INE);
+
+    /*
+     * A denormal operand traps to the kernel, which detects tininess
+     * after rounding. The quotient is delivered as the smallest normal
+     * but is tiny with an unbounded exponent.
+     */
+    set_fpcr(FPCR_DYN_PLUS);
+    r = divt_sud(0x000fffffffffffffULL, 0x3fefffffffffffffULL);
+    check("divt/sud denormal up", r, D_MIN, FPCR_UNF | FPCR_INE);
+
+    /* Normal operands go back to the hardware's tininess. */
+    set_fpcr(FPCR_DYN_PLUS);
+    r = divt_sud(D_MIN, 0x3ff0000000000001ULL);
+    check("divt/sud up", r, D_MIN, FPCR_INE);
+
+    /*
+     * A conversion after a divide with a denormal operand uses the
+     * hardware's tininess too. It rounds up to FLT_MIN.
+     */
+    set_fpcr(FPCR_DYN_PLUS);
+    divt_sud(0x000fffffffffffffULL, 0x3fefffffffffffffULL);
+    set_fpcr(FPCR_DYN_PLUS);
+    r = cvtts_sud(0x380fffffc0080000ULL);
+    check("cvtts/sud up", r, 0x3810000000000000ULL, FPCR_INE);
 
     /* Rounds to the smallest normal, which is delivered, not flushed. */
     set_fpcr(FPCR_DYN_NORMAL);
