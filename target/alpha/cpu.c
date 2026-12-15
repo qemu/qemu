@@ -220,6 +220,9 @@ static void alpha_cpu_initfn(Object *obj)
     set_float_2nan_prop_rule(float_2nan_prop_x87, &env->fp_status);
     /* Default NaN: sign bit clear, msb frac bit set */
     set_float_default_nan_pattern(0b01000000, &env->fp_status);
+    /* Decide tininess from the result rounded to the destination format. */
+    set_float_detect_tininess(float_tininess_after_formatting,
+                              &env->fp_status);
     /*
      * TODO: this is incorrect. The Alpha Architecture Handbook version 4
      * section 4.7.7.11 says that we flush to zero for underflow cases, so
