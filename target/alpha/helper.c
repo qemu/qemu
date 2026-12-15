@@ -70,6 +70,7 @@ void cpu_alpha_store_fpcr(CPUAlphaState *env, uint64_t val)
     };
 
     uint32_t fpcr = val >> 32;
+    uint32_t disabled = fpcr;
     uint32_t t = 0;
 
     /* Record the raw value before adjusting for linux-user.  */
@@ -91,13 +92,20 @@ void cpu_alpha_store_fpcr(CPUAlphaState *env, uint64_t val)
      * Add FPCR_IOV to fpcr_exc_enable so that it is handled identically.
      */
     t |= CONVERT_BIT(soft_fpcr, FPCR_INVD, FPCR_IOV);
+
+    /*
+     * The kernel completes a trapping /S insn and signals only the
+     * exceptions that SWCR enables. Writing the FPCR directly does not
+     * change SWCR, so an exception it disables stays disabled.
+     */
+    disabled |= soft_fpcr;
 #endif
 
-    t |= CONVERT_BIT(fpcr, FPCR_INED, FPCR_INE);
-    t |= CONVERT_BIT(fpcr, FPCR_UNFD, FPCR_UNF);
-    t |= CONVERT_BIT(fpcr, FPCR_OVFD, FPCR_OVF);
-    t |= CONVERT_BIT(fpcr, FPCR_DZED, FPCR_DZE);
-    t |= CONVERT_BIT(fpcr, FPCR_INVD, FPCR_INV);
+    t |= CONVERT_BIT(disabled, FPCR_INED, FPCR_INE);
+    t |= CONVERT_BIT(disabled, FPCR_UNFD, FPCR_UNF);
+    t |= CONVERT_BIT(disabled, FPCR_OVFD, FPCR_OVF);
+    t |= CONVERT_BIT(disabled, FPCR_DZED, FPCR_DZE);
+    t |= CONVERT_BIT(disabled, FPCR_INVD, FPCR_INV);
 
     env->fpcr_exc_enable = ~t & FPCR_STATUS_MASK;
 

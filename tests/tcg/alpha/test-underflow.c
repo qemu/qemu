@@ -62,6 +62,7 @@ OP(mult, "mult")
 OP(divt_d, "divt/d")
 OP(mulg, "mulg")
 OP(addt, "addt")
+OP(addt_sui, "addt/sui")
 
 static void check(const char *name, uint64_t r, uint64_t want_r,
                   uint64_t want_exc)
@@ -113,6 +114,14 @@ int main(void)
         printf("FAIL addt after mulg: got %016llx\n", (unsigned long long)r);
         failed = 1;
     }
+
+    /*
+     * Clearing INED in the FPCR does not enable the trap: SWCR still
+     * disables it, so the kernel records inexact without a signal.
+     */
+    set_fpcr(FPCR_DYN_NORMAL);
+    r = addt_sui(D_ONE, 0x3c30000000000000ULL);
+    check("addt/sui inexact", r, D_ONE, FPCR_INE);
 
     puts(failed ? "FAILED" : "OK");
     return failed;
