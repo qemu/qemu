@@ -299,6 +299,9 @@ static void gen_log_sreg_write(DisasContext *ctx, int rnum, TCGv_i32 val)
 {
     uint32_t reg_mask = sreg_immut_masks[rnum];
 
+    if (rnum == HEX_SREG_SSR && ctx->hex_def->hex_version >= HEX_VER_V83) {
+        reg_mask &= ~(1u << reg_field_info[SSR_CFI].offset);
+    }
     if (rnum == HEX_SREG_MODECTL || rnum == HEX_SREG_SYSCFG) {
         translator_io_start(&ctx->base);
     }

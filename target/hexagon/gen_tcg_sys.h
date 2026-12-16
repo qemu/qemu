@@ -136,10 +136,13 @@
     do { \
         TCGv_i32 cfi = tcg_temp_new_i32(); \
         TCGv_i32 new_ssr = tcg_temp_new_i32(); \
-        tcg_gen_extract_i32(cfi, hex_t_sreg[HEX_SREG_SSR], \
+        /* A write to SSR in the rte packet determines the restored CFI */ \
+        TCGv_i32 cur_ssr = ctx->t_sreg_new_value[HEX_SREG_SSR] ? \
+            ctx->t_sreg_new_value[HEX_SREG_SSR] : hex_t_sreg[HEX_SREG_SSR]; \
+        tcg_gen_extract_i32(cfi, cur_ssr, \
                             reg_field_info[SSR_CFI].offset, 1); \
         fSET_CFI(cfi); \
-        tcg_gen_deposit_tl(new_ssr, hex_t_sreg[HEX_SREG_SSR], \
+        tcg_gen_deposit_tl(new_ssr, cur_ssr, \
                            tcg_constant_tl(0), \
                            reg_field_info[SSR_EX].offset, \
                            reg_field_info[SSR_EX].width); \
