@@ -295,13 +295,23 @@ void HELPER(sc_probe_write)(CPURISCVState *env, target_ulong addr,
 {
     uintptr_t ra = GETPC();
     int mmu_idx = riscv_env_mmu_index(env, false);
+    void *phost;
+    int ret;
 
     if (addr & (size - 1)) {
         env->badaddr = addr;
         riscv_raise_exception(env, RISCV_EXCP_STORE_AMO_ADDR_MIS, ra);
     }
 
-    probe_write(env, addr, size, mmu_idx, ra);
+    ret = probe_access_flags(env, addr, size, MMU_DATA_STORE,
+                             mmu_idx, false, &phost, ra);
+    if (ret & TLB_MMIO) {
+        env->badaddr = addr;
+        riscv_raise_exception(env, RISCV_EXCP_STORE_AMO_ACCESS_FAULT, ra);
+    } else if (ret != TLB_INVALID_MASK) {
+        /* Success: readable */
+        return;
+    }
 }
 
 #ifndef CONFIG_USER_ONLY
