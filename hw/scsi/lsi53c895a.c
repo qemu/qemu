@@ -1642,8 +1642,8 @@ static uint8_t lsi_reg_readb(LSIState *s, int offset)
     case 0x07: /* GPREG0 */
         ret = 0x7f;
         break;
-    case 0x08: /* Revision ID */
-        ret = 0x00;
+    case 0x08: /* SFBR */
+        ret = s->sfbr;
         break;
     case 0x09: /* SOCL */
         ret = s->socl;
