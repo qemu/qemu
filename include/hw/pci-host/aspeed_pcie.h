@@ -35,6 +35,9 @@ typedef struct AspeedPCIECfgTxDesc {
 typedef struct AspeedPCIERcRegs {
     uint32_t int_en_reg;
     uint32_t int_sts_reg;
+    uint32_t intx_mask;
+    uint32_t msi_en0_reg;
+    uint32_t msi_en1_reg;
     uint32_t msi_sts0_reg;
     uint32_t msi_sts1_reg;
 } AspeedPCIERcRegs;

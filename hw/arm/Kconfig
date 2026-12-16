@@ -567,6 +567,7 @@ config ASPEED_SOC
     select AT24C
     select PCI_EXPRESS_ASPEED
     select USB_EHCI_SYSBUS
+    select USB_EHCI_PCI_ASPEED
     select SDHCI
 
 config MPS2

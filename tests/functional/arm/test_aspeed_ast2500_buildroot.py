@@ -12,8 +12,8 @@ class AST2500Machine(AspeedTest):
 
     ASSET_BR2_202511_AST2500_FLASH = Asset(
         ('https://github.com/legoater/qemu-aspeed-boot/raw/master/'
-         'images/ast2500-evb/buildroot-2025.11/flash.img'),
-        '31e5a8e280b982fb0e7c07eb71c94851002f99ac604dfe620e71a5d47cc87e78')
+         'images/ast2500-evb/buildroot-2026.11/flash.img'),
+        '5233f18fe97df5096ad5a2ff396e7ea3f2521a0331e8efd824bf36eaf797d705')
 
     def test_arm_ast2500_evb_buildroot(self):
         self.set_machine('ast2500-evb')
