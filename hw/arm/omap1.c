@@ -2863,7 +2863,6 @@ struct omap_mcbsp_s {
     int tx_req;
     int rx_req;
 
-    I2SCodec *codec;
     QEMUTimer *source_timer;
     QEMUTimer *sink_timer;
 };
@@ -2932,12 +2931,7 @@ static void omap_mcbsp_source_tick(void *opaque)
 
 static void omap_mcbsp_rx_start(struct omap_mcbsp_s *s)
 {
-    if (!s->codec || !s->codec->rts)
-        omap_mcbsp_source_tick(s);
-    else if (s->codec->in.len) {
-        s->rx_req = s->codec->in.len;
-        omap_mcbsp_rx_newdata(s);
-    }
+    omap_mcbsp_source_tick(s);
 }
 
 static void omap_mcbsp_rx_stop(struct omap_mcbsp_s *s)
@@ -2979,12 +2973,7 @@ static void omap_mcbsp_sink_tick(void *opaque)
 
 static void omap_mcbsp_tx_start(struct omap_mcbsp_s *s)
 {
-    if (!s->codec || !s->codec->cts)
-        omap_mcbsp_sink_tick(s);
-    else if (s->codec->out.size) {
-        s->tx_req = s->codec->out.size;
-        omap_mcbsp_tx_newdata(s);
-    }
+    omap_mcbsp_sink_tick(s);
 }
 
 static void omap_mcbsp_tx_done(struct omap_mcbsp_s *s)
@@ -2992,8 +2981,6 @@ static void omap_mcbsp_tx_done(struct omap_mcbsp_s *s)
     s->spcr[1] &= ~(1 << 1);                /* XRDY */
     qemu_irq_lower(s->txdrq);
     omap_mcbsp_intr_update(s);
-    if (s->codec && s->codec->cts)
-        s->codec->tx_swallow(s->codec->opaque);
 }
 
 static void omap_mcbsp_tx_stop(struct omap_mcbsp_s *s)
@@ -3017,9 +3004,7 @@ static void omap_mcbsp_req_update(struct omap_mcbsp_s *s)
                 if (~s->pcr & (1 << 7))                 /* SCLKME */
                     rx_rate = cpu_rate /
                             ((s->srgr[0] & 0xff) + 1);  /* CLKGDV */
-            } else
-                if (s->codec)
-                    rx_rate = s->codec->rx_rate;
+            }
         }
 
         if (s->spcr[1] & (1 << 0)) {                    /* XRST */
@@ -3028,18 +3013,13 @@ static void omap_mcbsp_req_update(struct omap_mcbsp_s *s)
                 if (~s->pcr & (1 << 7))                 /* SCLKME */
                     tx_rate = cpu_rate /
                             ((s->srgr[0] & 0xff) + 1);  /* CLKGDV */
-            } else
-                if (s->codec)
-                    tx_rate = s->codec->tx_rate;
+            }
         }
     }
     prev_tx_rate = s->tx_rate;
     prev_rx_rate = s->rx_rate;
     s->tx_rate = tx_rate;
     s->rx_rate = rx_rate;
-
-    if (s->codec)
-        s->codec->set_rate(s->codec->opaque, rx_rate, tx_rate);
 
     if (!prev_tx_rate && tx_rate)
         omap_mcbsp_tx_start(s);
@@ -3076,12 +3056,7 @@ static uint64_t omap_mcbsp_read(void *opaque, hwaddr addr,
             omap_mcbsp_rx_done(s);
         } else {
             s->tx_req -= 2;
-            if (s->codec && s->codec->in.len >= 2) {
-                ret = s->codec->in.fifo[s->codec->in.start ++] << 8;
-                ret |= s->codec->in.fifo[s->codec->in.start ++];
-                s->codec->in.len -= 2;
-            } else
-                ret = 0x0000;
+            ret = 0x0000;
             if (!s->tx_req)
                 omap_mcbsp_rx_done(s);
             return ret;
@@ -3171,10 +3146,6 @@ static void omap_mcbsp_writeh(void *opaque, hwaddr addr,
     case 0x06:  /* DXR1 */
         if (s->tx_req > 1) {
             s->tx_req -= 2;
-            if (s->codec && s->codec->cts) {
-                s->codec->out.fifo[s->codec->out.len ++] = (value >> 8) & 0xff;
-                s->codec->out.fifo[s->codec->out.len ++] = (value >> 0) & 0xff;
-            }
             if (s->tx_req < 2)
                 omap_mcbsp_tx_done(s);
         } else {
@@ -3309,16 +3280,6 @@ static void omap_mcbsp_writew(void *opaque, hwaddr addr,
             return;
         if (s->tx_req > 3) {
             s->tx_req -= 4;
-            if (s->codec && s->codec->cts) {
-                s->codec->out.fifo[s->codec->out.len ++] =
-                        (value >> 24) & 0xff;
-                s->codec->out.fifo[s->codec->out.len ++] =
-                        (value >> 16) & 0xff;
-                s->codec->out.fifo[s->codec->out.len ++] =
-                        (value >> 8) & 0xff;
-                s->codec->out.fifo[s->codec->out.len ++] =
-                        (value >> 0) & 0xff;
-            }
             if (s->tx_req < 4)
                 omap_mcbsp_tx_done(s);
         } else {
@@ -3391,33 +3352,6 @@ static struct omap_mcbsp_s *omap_mcbsp_init(MemoryRegion *system_memory,
     memory_region_add_subregion(system_memory, base, &s->iomem);
 
     return s;
-}
-
-static void omap_mcbsp_i2s_swallow(void *opaque, int line, int level)
-{
-    struct omap_mcbsp_s *s = opaque;
-
-    if (s->rx_rate) {
-        s->rx_req = s->codec->in.len;
-        omap_mcbsp_rx_newdata(s);
-    }
-}
-
-static void omap_mcbsp_i2s_start(void *opaque, int line, int level)
-{
-    struct omap_mcbsp_s *s = opaque;
-
-    if (s->tx_rate) {
-        s->tx_req = s->codec->out.size;
-        omap_mcbsp_tx_newdata(s);
-    }
-}
-
-void omap_mcbsp_i2s_attach(struct omap_mcbsp_s *s, I2SCodec *slave)
-{
-    s->codec = slave;
-    slave->rx_swallow = qemu_allocate_irq(omap_mcbsp_i2s_swallow, s, 0);
-    slave->tx_start = qemu_allocate_irq(omap_mcbsp_i2s_start, s, 0);
 }
 
 /* LED Pulse Generators */
