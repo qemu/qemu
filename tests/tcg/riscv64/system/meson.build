@@ -226,6 +226,11 @@ tests += {
     'cflags': cflags + ['-march=rv64gc_zicsr_zfhmin'],
     'qemu_args': ['-cpu', 'rv64,v=true,zfa=true,zvfh=true,zfh=false', qemu_args],
   },
+
+  'test-sc-w-traps.S': {
+    'cflags': cflags,
+    'qemu_args': ['-cpu', 'max', qemu_args],
+  },
 }
 
 if 'qemu-system-riscv64' in emulators
