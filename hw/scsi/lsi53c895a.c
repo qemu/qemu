@@ -271,9 +271,13 @@ static lsi_request *get_pending_req(LSIState *s)
     return NULL;
 }
 
-static void lsi_soft_reset(LSIState *s)
+/*
+ * Reset the controller's own operating registers and sequencer state to
+ * their defaults without touching PCI configuration space, the SCSI bus,
+ * or attached SCSI devices.
+ */
+static void lsi_reset_operating_registers(LSIState *s)
 {
-    trace_lsi_reset();
     s->carry = 0;
 
     s->msg_action = LSI_MSG_ACTION_COMMAND;
@@ -340,9 +344,15 @@ static void lsi_soft_reset(LSIState *s)
     s->sbc = 0;
     s->csbc = 0;
     s->sbr = 0;
+    timer_del(s->scripts_timer);
+}
+
+static void lsi_soft_reset(LSIState *s)
+{
+    trace_lsi_reset();
+    lsi_reset_operating_registers(s);
     assert(QTAILQ_EMPTY(&s->queue));
     assert(!s->current);
-    timer_del(s->scripts_timer);
 }
 
 static int lsi_dma_40bit(LSIState *s)
