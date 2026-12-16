@@ -140,6 +140,70 @@ static void test_lsi_do_dma_empty_queue(void)
     qtest_quit(s);
 }
 
+static void lsi_write_dsp(QTestState *s, uint64_t mmio, uint32_t dsp)
+{
+    qtest_writeb(s, mmio + 0x2c, dsp & 0xff);
+    qtest_writeb(s, mmio + 0x2d, (dsp >> 8) & 0xff);
+    qtest_writeb(s, mmio + 0x2e, (dsp >> 16) & 0xff);
+    qtest_writeb(s, mmio + 0x2f, (dsp >> 24) & 0xff);
+}
+
+/*
+ * Verify that Select stops SCRIPTS immediately while SIST1.STO is already
+ * latched (with SIEN1.STO masked), and that SCRIPTS resumes normally once
+ * the driver reads SIST1 to clear STO.
+ */
+static void test_lsi_select_latched_sto(void)
+{
+    QTestState *s;
+    const uint64_t mmio = 0xff100000;
+
+    s = qtest_init("-M q35 -m 64M -nodefaults "
+                   "-device lsi53c895a,addr=0x1");
+
+    qtest_outl(s, 0xcf8, 0x80000814); /* PCI BAR1 (MMIO) */
+    qtest_outl(s, 0xcfc, mmio);
+    qtest_outl(s, 0xcf8, 0x80000804); /* PCI Command Register */
+    qtest_outw(s, 0xcfc, 0x0007);     /* Enable I/O, Memory, Bus Master */
+
+    /* Keep STO masked in SIEN1 */
+    qtest_writeb(s, mmio + 0x41, 0x00);
+
+    /* Script at 0x10000: Select absent target 2, followed by INT */
+    qtest_writel(s, 0x10000, 0x40020000);
+    qtest_writel(s, 0x10004, 0x00000000);
+    qtest_writel(s, 0x10008, 0x98080000);
+    qtest_writel(s, 0x1000c, 0x00000000);
+
+    lsi_write_dsp(s, mmio, 0x10000);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x15) & 0x02, ==, 0x00);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x0c) & 0x04, ==, 0x00);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x06), ==, 0x02);
+
+    /*
+     * Without reading SIST1, run a new Select (target 1) + INT script at
+     * 0x10020. Select must stop immediately on the latched SIST1.STO
+     * without updating SDID or reaching INT at 0x10028.
+     */
+    qtest_writel(s, 0x10020, 0x40010000);
+    qtest_writel(s, 0x10024, 0x00000000);
+    qtest_writel(s, 0x10028, 0x98080000);
+    qtest_writel(s, 0x1002c, 0x00000000);
+
+    lsi_write_dsp(s, mmio, 0x10020);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x15) & 0x02, ==, 0x00);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x0c) & 0x04, ==, 0x00);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x06), ==, 0x02);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x2c), ==, 0x28);
+
+    /* Reading SIST1 acknowledges and clears STO; INT now raises DSTAT.SIR */
+    g_assert_cmphex(qtest_readb(s, mmio + 0x43) & 0x04, ==, 0x04);
+    lsi_write_dsp(s, mmio, 0x10028);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x0c) & 0x04, ==, 0x04);
+
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -156,6 +220,9 @@ int main(int argc, char **argv)
 
     qtest_add_func("fuzz/lsi53c895a/lsi_dma_reentrancy",
                    test_lsi_dma_reentrancy);
+
+    qtest_add_func("fuzz/lsi53c895a/select_latched_sto",
+                   test_lsi_select_latched_sto);
 
     return g_test_run();
 }

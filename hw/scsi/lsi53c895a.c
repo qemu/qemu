@@ -1303,6 +1303,11 @@ again:
             s->dnad = addr;
             switch (opcode) {
             case 0: /* Select */
+                if (s->sist1 & LSI_SIST1_STO) {
+                    trace_lsi_execute_script_select_delayed_sto(id);
+                    lsi_stop_script(s);
+                    break;
+                }
                 s->sdid = id;
                 if (s->scntl1 & LSI_SCNTL1_CON) {
                     trace_lsi_execute_script_io_alreadyreselected();
