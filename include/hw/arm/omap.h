@@ -311,8 +311,6 @@ void omap_mmc_set_clk(DeviceState *dev, omap_clk clk);
 
 
 /* omap_i2c.c */
-I2CBus *omap_i2c_bus(DeviceState *omap_i2c);
-
 struct omap_mpu_state_s {
     ARMCPU *cpu;
 
