@@ -412,42 +412,38 @@ static hwaddr i8257_dma_addr(I8257State *d, I8257Regs *r, int pos)
 {
     hwaddr addr = ((r->pageh & 0x7f) << 24) | (r->page << 16) | r->now[ADDR];
 
+    if (r->mode & 0x20) {
+        /* The address decrements by transfer unit, not by byte */
+        int off = pos & ((1 << d->dshift) - 1);
+
+        return addr - (pos - off) + off;
+    }
+
     return addr + pos;
 }
 
 static void i8257_dma_rw(I8257State *d, I8257Regs *r,
                          uint8_t *buf, int pos, int len, bool is_write)
 {
-    hwaddr addr = i8257_dma_addr(d, r, 0);
+    int unit = 1 << d->dshift;
 
-    if (is_write) {
+    while (len > 0) {
+        hwaddr addr = i8257_dma_addr(d, r, pos);
+        int n = len;
+
         if (r->mode & 0x20) {
-            int i;
-            uint8_t *p = buf;
-
-            physical_memory_write(addr - pos - len, buf, len);
-            /* What about 16bit transfers? */
-            for (i = 0; i < len; i++) {
-                uint8_t b = p[len - i - 1];
-                p[i] = b;
-            }
-        } else {
-            physical_memory_write(addr + pos, buf, len);
+            n = MIN(n, unit - (pos & (unit - 1)));
         }
-    } else {
-        if (r->mode & 0x20) {
-            int i;
-            uint8_t *p = buf;
 
-            physical_memory_read(addr - pos - len, buf, len);
-            /* What about 16bit transfers? */
-            for (i = 0; i < len >> 1; i++) {
-                uint8_t b = p[len - i - 1];
-                p[i] = b;
-            }
+        if (is_write) {
+            physical_memory_write(addr, buf, n);
         } else {
-            physical_memory_read(addr + pos, buf, len);
+            physical_memory_read(addr, buf, n);
         }
+
+        buf += n;
+        pos += n;
+        len -= n;
     }
 }
 
