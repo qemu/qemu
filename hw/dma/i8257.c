@@ -415,12 +415,47 @@ static hwaddr i8257_dma_addr(I8257State *d, I8257Regs *r, int pos)
     return addr + pos;
 }
 
+static void i8257_dma_rw(I8257State *d, I8257Regs *r,
+                         uint8_t *buf, int pos, int len, bool is_write)
+{
+    hwaddr addr = i8257_dma_addr(d, r, 0);
+
+    if (is_write) {
+        if (r->mode & 0x20) {
+            int i;
+            uint8_t *p = buf;
+
+            physical_memory_write(addr - pos - len, buf, len);
+            /* What about 16bit transfers? */
+            for (i = 0; i < len; i++) {
+                uint8_t b = p[len - i - 1];
+                p[i] = b;
+            }
+        } else {
+            physical_memory_write(addr + pos, buf, len);
+        }
+    } else {
+        if (r->mode & 0x20) {
+            int i;
+            uint8_t *p = buf;
+
+            physical_memory_read(addr - pos - len, buf, len);
+            /* What about 16bit transfers? */
+            for (i = 0; i < len >> 1; i++) {
+                uint8_t b = p[len - i - 1];
+                p[i] = b;
+            }
+        } else {
+            physical_memory_read(addr + pos, buf, len);
+        }
+    }
+}
+
 static int i8257_dma_read_memory(IsaDma *obj, int nchan, void *buf, int pos,
                                  int len)
 {
     I8257State *d = I8257(obj);
     I8257Regs *r = &d->regs[nchan & 3];
-    hwaddr addr = i8257_dma_addr(d, r, 0);
 
     if (i8257_is_verify_transfer(r)) {
         /*
@@ -439,19 +474,7 @@ static int i8257_dma_read_memory(IsaDma *obj, int nchan, void *buf, int pos,
         return len;
     }
 
-    if (r->mode & 0x20) {
-        int i;
-        uint8_t *p = buf;
-
-        physical_memory_read(addr - pos - len, buf, len);
-        /* What about 16bit transfers? */
-        for (i = 0; i < len >> 1; i++) {
-            uint8_t b = p[len - i - 1];
-            p[i] = b;
-        }
-    }
-    else
-        physical_memory_read(addr + pos, buf, len);
+    i8257_dma_rw(d, r, buf, pos, len, false);
 
     return len;
 }
@@ -461,25 +484,12 @@ static int i8257_dma_write_memory(IsaDma *obj, int nchan, void *buf, int pos,
 {
     I8257State *s = I8257(obj);
     I8257Regs *r = &s->regs[nchan & 3];
-    hwaddr addr = i8257_dma_addr(s, r, 0);
 
     if (i8257_is_verify_transfer(r)) {
         return len;
     }
 
-    if (r->mode & 0x20) {
-        int i;
-        uint8_t *p = buf;
-
-        physical_memory_write(addr - pos - len, buf, len);
-        /* What about 16bit transfers? */
-        for (i = 0; i < len; i++) {
-            uint8_t b = p[len - i - 1];
-            p[i] = b;
-        }
-    }
-    else
-        physical_memory_write(addr + pos, buf, len);
+    i8257_dma_rw(s, r, buf, pos, len, true);
 
     return len;
 }
