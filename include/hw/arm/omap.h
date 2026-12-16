@@ -306,9 +306,6 @@ struct omap_lcd_panel_s *omap_lcdc_init(MemoryRegion *sysmem,
 #define TYPE_OMAP_MMC "omap-mmc"
 OBJECT_DECLARE_SIMPLE_TYPE(OMAPMMCState, OMAP_MMC)
 
-DeviceState *omap_mmc_init(hwaddr base,
-                           MemoryRegion *sysmem,
-                           qemu_irq irq, qemu_irq dma[], omap_clk clk);
 /* TODO: clock framework (see above) */
 void omap_mmc_set_clk(DeviceState *dev, omap_clk clk);
 
