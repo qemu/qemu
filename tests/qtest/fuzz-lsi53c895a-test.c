@@ -149,6 +149,69 @@ static void lsi_write_dsp(QTestState *s, uint64_t mmio, uint32_t dsp)
 }
 
 /*
+ * Verify register 0x08 (SFBR) readback, STIME1 general-purpose timer
+ * readback/expiry/cancel (80 MHz 100 us base), and ISTAT0.SRST resetting
+ * operating registers while preserving DCNTL.COM and PCI configuration
+ * space.
+ */
+static void test_lsi_reg_srst_sfbr_stime1(void)
+{
+    QTestState *s;
+    const uint64_t mmio = 0xff100000;
+
+    s = qtest_init("-M q35 -m 64M -nodefaults "
+                   "-device lsi53c895a,addr=0x1");
+
+    qtest_outl(s, 0xcf8, 0x80000814); /* PCI BAR1 (MMIO) */
+    qtest_outl(s, 0xcfc, mmio);
+    qtest_outl(s, 0xcf8, 0x80000804); /* PCI Command Register */
+    qtest_outw(s, 0xcfc, 0x0007);     /* Enable I/O, Memory, Bus Master */
+
+    /* SFBR (0x08) reads back written value rather than 0x00 */
+    qtest_writeb(s, mmio + 0x08, 0x5a);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x08), ==, 0x5a);
+
+    /*
+     * STIME1 (0x49) stores value and fires SIST1.GEN after the 80 MHz
+     * period elapses: GENSF | GEN=4 -> 800 us * 16 = 12.8 ms (discriminates
+     * from 16.0 ms under the older 40 MHz 125 us base).
+     */
+    qtest_writeb(s, mmio + 0x49, 0x24);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x49), ==, 0x24);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x43) & 0x02, ==, 0x00);
+    qtest_clock_step(s, 10000000); /* 10 ms: must not have expired yet */
+    g_assert_cmphex(qtest_readb(s, mmio + 0x43) & 0x02, ==, 0x00);
+    qtest_clock_step(s, 4000000);  /* 14 ms total (< 16 ms): expired */
+    g_assert_cmphex(qtest_readb(s, mmio + 0x43) & 0x02, ==, 0x02);
+
+    /* Clearing STIME1 disarms timer and reads back 0x00 */
+    qtest_writeb(s, mmio + 0x49, 0x00);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x49), ==, 0x00);
+
+    /* ISTAT0.SRST resets operating registers, keeps DCNTL.COM and PCI BARs */
+    qtest_writeb(s, mmio + 0x38, 0x12); /* DMODE */
+    qtest_writeb(s, mmio + 0x3b, 0x11); /* DCNTL: SSM | COM */
+    qtest_writeb(s, mmio + 0x49, 0x25); /* STIME1: GENSF | GEN=5 -> 25.6 ms */
+    qtest_writeb(s, mmio + 0x14, 0x40); /* ISTAT0.SRST */
+
+    qtest_outl(s, 0xcf8, 0x80000814);
+    g_assert_cmphex(qtest_inl(s, 0xcfc), ==, mmio);
+    qtest_outl(s, 0xcf8, 0x80000804);
+    g_assert_cmphex(qtest_inw(s, 0xcfc) & 0x0007, ==, 0x0007);
+
+    g_assert_cmphex(qtest_readb(s, mmio + 0x14), ==, 0x00);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x38), ==, 0x00);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x3b), ==, 0x01);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x49), ==, 0x00);
+
+    /* SRST stopped gp_timer, so advancing virtual time must not raise GEN */
+    qtest_clock_step(s, 60000000);
+    g_assert_cmphex(qtest_readb(s, mmio + 0x43) & 0x02, ==, 0x00);
+
+    qtest_quit(s);
+}
+
+/*
  * Verify that Select stops SCRIPTS immediately while SIST1.STO is already
  * latched (with SIEN1.STO masked), and that SCRIPTS resumes normally once
  * the driver reads SIST1 to clear STO.
@@ -220,6 +283,9 @@ int main(int argc, char **argv)
 
     qtest_add_func("fuzz/lsi53c895a/lsi_dma_reentrancy",
                    test_lsi_dma_reentrancy);
+
+    qtest_add_func("fuzz/lsi53c895a/reg_srst_sfbr_stime1",
+                   test_lsi_reg_srst_sfbr_stime1);
 
     qtest_add_func("fuzz/lsi53c895a/select_latched_sto",
                    test_lsi_select_latched_sto);
