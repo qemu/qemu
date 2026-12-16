@@ -2573,13 +2573,12 @@ static bool trans_getshadowregs(DisasContext *ctx, arg_getshadowregs *a)
 static bool trans_nop_addrx(DisasContext *ctx, arg_ldst *a)
 {
     if (a->m) {
-        TCGv_i64 dest = dest_gpr(ctx, a->b);
-        TCGv_i64 src1 = load_gpr(ctx, a->b);
-        TCGv_i64 src2 = load_gpr(ctx, a->x);
+        TCGv_i64 addr, ofs;
 
         /* The only thing we need to do is the base register modification.  */
-        tcg_gen_add_i64(dest, src1, src2);
-        save_gpr(ctx, a->b, dest);
+        form_gva(ctx, &addr, &ofs, a->b, a->x, a->scale ? a->size : 0,
+                 a->disp, a->sp, a->m, MMU_DISABLED(ctx));
+        save_gpr(ctx, a->b, ofs);
     }
     ctx->null_cond = cond_make_f(ctx);
     return true;

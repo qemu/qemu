@@ -3,6 +3,7 @@ tests = []
 tests += tcg_tests['multiarch-linux-user']['tests']
 
 tests += {
+  'prefetch.c': {'qemu_args': ['-cpu', 'pa-8700']},
   'stby.c': {'cflags': ['-pthread']},
 }
 
