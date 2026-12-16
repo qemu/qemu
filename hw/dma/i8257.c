@@ -407,12 +407,20 @@ static bool i8257_is_verify_transfer(I8257Regs *r)
     return (r->mode & 0x0c) == 0;
 }
 
+/* Return the memory address of byte @pos of the current transfer */
+static hwaddr i8257_dma_addr(I8257State *d, I8257Regs *r, int pos)
+{
+    hwaddr addr = ((r->pageh & 0x7f) << 24) | (r->page << 16) | r->now[ADDR];
+
+    return addr + pos;
+}
+
 static int i8257_dma_read_memory(IsaDma *obj, int nchan, void *buf, int pos,
                                  int len)
 {
     I8257State *d = I8257(obj);
     I8257Regs *r = &d->regs[nchan & 3];
-    hwaddr addr = ((r->pageh & 0x7f) << 24) | (r->page << 16) | r->now[ADDR];
+    hwaddr addr = i8257_dma_addr(d, r, 0);
 
     if (i8257_is_verify_transfer(r)) {
         /*
@@ -453,7 +461,7 @@ static int i8257_dma_write_memory(IsaDma *obj, int nchan, void *buf, int pos,
 {
     I8257State *s = I8257(obj);
     I8257Regs *r = &s->regs[nchan & 3];
-    hwaddr addr = ((r->pageh & 0x7f) << 24) | (r->page << 16) | r->now[ADDR];
+    hwaddr addr = i8257_dma_addr(s, r, 0);
 
     if (i8257_is_verify_transfer(r)) {
         return len;
