@@ -179,6 +179,7 @@ struct VFIOPCIDevice {
     bool no_kvm_msi;
     bool no_kvm_msix;
     bool no_geforce_quirks;
+    bool no_nvidia_fsp_wait;
     bool no_kvm_ioeventfd;
     bool no_vfio_ioeventfd;
     bool enable_ramfb;
@@ -212,20 +213,38 @@ static inline bool vfio_is_base_display(VFIOPCIDevice *vdev)
 }
 
 /* MSI/MSI-X/INTx */
-void vfio_pci_vector_init(VFIOPCIDevice *vdev, int nr);
+bool vfio_pci_irq_setup(VFIOPCIDevice *vdev, Error **errp);
+void vfio_pci_irq_disable(VFIOPCIDevice *vdev);
+
+bool vfio_pci_intx_enable(VFIOPCIDevice *vdev, Error **errp);
+void vfio_pci_intx_disable(VFIOPCIDevice *vdev);
+void vfio_pci_intx_eoi(VFIODevice *vbasedev);
+void vfio_pci_intx_set_handler(VFIOPCIDevice *vdev, bool enable);
+
+bool vfio_pci_msi_setup(VFIOPCIDevice *vdev, int pos, Error **errp);
+void vfio_pci_msi_vector_use(VFIOPCIDevice *vdev, int nr);
+void vfio_pci_msi_enable(VFIOPCIDevice *vdev);
+void vfio_pci_msi_disable(VFIOPCIDevice *vdev);
+void vfio_pci_msi_update(VFIOPCIDevice *vdev);
+void vfio_pci_msi_set_handler(VFIOPCIDevice *vdev, int nr, bool enable);
+void vfio_pci_teardown_msi(VFIOPCIDevice *vdev);
+
+bool vfio_pci_msix_early_setup(VFIOPCIDevice *vdev, Error **errp);
+bool vfio_pci_msix_setup(VFIOPCIDevice *vdev, int pos, Error **errp);
+void vfio_pci_msix_enable(VFIOPCIDevice *vdev);
+void vfio_pci_msix_disable(VFIOPCIDevice *vdev);
+void vfio_pci_msix_set_notifiers(VFIOPCIDevice *vdev);
+
 void vfio_pci_add_kvm_msi_virq(VFIOPCIDevice *vdev, VFIOMSIVector *vector,
                                int vector_n, bool msix);
 void vfio_pci_prepare_kvm_msi_virq_batch(VFIOPCIDevice *vdev);
 void vfio_pci_commit_kvm_msi_virq_batch(VFIOPCIDevice *vdev);
-bool vfio_pci_intx_enable(VFIOPCIDevice *vdev, Error **errp);
-void vfio_pci_intx_set_handler(VFIOPCIDevice *vdev, bool enable);
-void vfio_pci_msix_set_notifiers(VFIOPCIDevice *vdev);
-void vfio_pci_msi_set_handler(VFIOPCIDevice *vdev, int nr, bool enable);
-bool vfio_pci_interrupt_setup(VFIOPCIDevice *vdev, Error **errp);
-void vfio_pci_intx_eoi(VFIODevice *vbasedev);
-void vfio_pci_teardown_msi(VFIOPCIDevice *vdev);
 
 /* Config space */
+int vfio_pci_config_space_read(VFIOPCIDevice *vdev, off_t offset,
+                               uint32_t size, void *data);
+int vfio_pci_config_space_write(VFIOPCIDevice *vdev, off_t offset,
+                                uint32_t size, void *data);
 uint32_t vfio_pci_read_config(PCIDevice *pdev, uint32_t addr, int len);
 void vfio_pci_write_config(PCIDevice *pdev,
                            uint32_t addr, uint32_t val, int len);
@@ -233,7 +252,7 @@ bool vfio_pci_config_setup(VFIOPCIDevice *vdev, Error **errp);
 void vfio_pci_config_register_vga(VFIOPCIDevice *vdev);
 
 /* ROM */
-bool vfio_opt_rom_in_denylist(VFIOPCIDevice *vdev);
+void vfio_pci_size_rom(VFIOPCIDevice *vdev);
 
 /* VGA */
 uint64_t vfio_vga_read(void *opaque, hwaddr addr, unsigned size);
@@ -242,9 +261,14 @@ bool vfio_populate_vga(VFIOPCIDevice *vdev, Error **errp);
 
 /* BARs */
 void vfio_pci_bars_exit(VFIOPCIDevice *vdev);
-void vfio_sub_page_bar_update_mappings(VFIOPCIDevice *vdev);
+void vfio_pci_bar_update_sub_page_mappings(VFIOPCIDevice *vdev);
 
 /* Capabilities */
+void vfio_pci_cap_add_emulated_word(VFIOPCIDevice *vdev, int pos,
+                                    uint16_t val, uint16_t mask);
+void vfio_pci_cap_add_emulated_long(VFIOPCIDevice *vdev, int pos,
+                                    uint32_t val, uint32_t mask);
+void vfio_pci_cap_disable_rp_atomics(VFIOPCIDevice *vdev);
 bool vfio_pci_add_capabilities(VFIOPCIDevice *vdev, Error **errp);
 
 /* Quirks */
@@ -256,10 +280,12 @@ void vfio_bar_quirk_setup(VFIOPCIDevice *vdev, int nr);
 void vfio_bar_quirk_exit(VFIOPCIDevice *vdev, int nr);
 void vfio_bar_quirk_finalize(VFIOPCIDevice *vdev, int nr);
 void vfio_setup_resetfn_quirk(VFIOPCIDevice *vdev);
+void vfio_pci_gb202_wait_ready(VFIOPCIDevice *vdev);
 bool vfio_add_virt_caps(VFIOPCIDevice *vdev, Error **errp);
 void vfio_rom_quirk_setup(VFIOPCIDevice *vdev);
 void vfio_quirk_reset(VFIOPCIDevice *vdev);
 VFIOQuirk *vfio_quirk_alloc(int nr_mem);
+bool vfio_quirk_rom_in_denylist(VFIOPCIDevice *vdev);
 
 /* IGD */
 void vfio_probe_igd_bar0_quirk(VFIOPCIDevice *vdev, int nr);
@@ -286,7 +312,9 @@ extern const VMStateDescription vfio_display_vmstate;
 
 /* Notifiers */
 void vfio_pci_register_err_notifier(VFIOPCIDevice *vdev);
+void vfio_pci_unregister_err_notifier(VFIOPCIDevice *vdev);
 void vfio_pci_register_req_notifier(VFIOPCIDevice *vdev);
+void vfio_pci_unregister_req_notifier(VFIOPCIDevice *vdev);
 
 /**
  * vfio_pci_from_vfio_device: Transform from VFIODevice to

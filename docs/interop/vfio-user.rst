@@ -515,37 +515,41 @@ format:
 
 Capabilities:
 
-+--------------------+---------+-----------------------------------------------+
-| Name               | Type    | Description                                   |
-+====================+=========+===============================================+
-| max_msg_fds        | number  | Maximum number of file descriptors that can   |
-|                    |         | be received by the sender in one message.     |
-|                    |         | Optional. If not specified then the receiver  |
-|                    |         | must assume a value of ``1``.                 |
-+--------------------+---------+-----------------------------------------------+
-| max_data_xfer_size | number  | Maximum ``count`` for data transfer messages; |
-|                    |         | see `Read and Write Operations`_. Optional,   |
-|                    |         | with a default value of 1048576 bytes.        |
-+--------------------+---------+-----------------------------------------------+
-| max_dma_maps       | number  | Maximum number DMA map windows that can be    |
-|                    |         | valid simultaneously.  Optional, with a       |
-|                    |         | value of 65535 (64k-1).                       |
-+--------------------+---------+-----------------------------------------------+
-| pgsizes            | number  | Page sizes supported in DMA map operations    |
-|                    |         | or'ed together. Optional, with a default      |
-|                    |         | value of supporting only 4k pages.            |
-+--------------------+---------+-----------------------------------------------+
-| twin_socket        | object  | Parameters for twin-socket mode, which        |
-|                    |         | handles server-to-client commands and their   |
-|                    |         | replies on a separate socket. Optional.       |
-+--------------------+---------+-----------------------------------------------+
-| write_multiple     | boolean | ``VFIO_USER_REGION_WRITE_MULTI`` messages     |
-|                    |         | are supported if the value is ``true``.       |
-+--------------------+---------+-----------------------------------------------+
-| sparse_mmap_fds    | boolean | ``VFIO_REGION_INFO_CAP_SPARSE_MMAP_FDS``      |
-|                    |         | capability is supported if the value is       |
-|                    |         | ``true``.                                     |
-+--------------------+---------+-----------------------------------------------+
+All capabilities are optional. If a capability is not included in the request
+sent by the client, the server should assume the default values specified in
+the table below:
+
++--------------------+---------+-----------------------------+-----------------------------------------------------------------------+
+| Name               | Type    | Default (if unspecified)    | Description                                                           |
++====================+=========+=============================+=======================================================================+
+| max_msg_fds        | number  | ``1``                       | Maximum number of file descriptors that can                           |
+|                    |         |                             | be received by the sender in one message.                             |
++--------------------+---------+-----------------------------+-----------------------------------------------------------------------+
+| max_data_xfer_size | number  | ``1048576``                 | Maximum ``count`` in bytes for data transfer                          |
+|                    |         |                             | messages; see `Read and Write Operations`_.                           |
++--------------------+---------+-----------------------------+-----------------------------------------------------------------------+
+| max_dma_maps       | number  | ``65535`` (64 KiB - 1)      | Maximum number of :ref:`DMA map <VFIO_USER_DMA_MAP>` windows that can |
+|                    |         |                             | be valid simultaneously.                                              |
++--------------------+---------+-----------------------------+-----------------------------------------------------------------------+
+| pgsizes            | number  | ``4096`` (4 KiB pages only) | Page sizes supported in :ref:`DMA map <VFIO_USER_DMA_MAP>` operations |
+|                    |         |                             | or'ed together.                                                       |
++--------------------+---------+-----------------------------+-----------------------------------------------------------------------+
+| twin_socket        | object  | (empty)                     | Parameters for :ref:`twin-socket mode <twin_socket_mode>`, which      |
+|                    |         |                             | handles server-to-client commands and their replies on a separate     |
+|                    |         |                             | socket.                                                               |
++--------------------+---------+-----------------------------+-----------------------------------------------------------------------+
+| write_multiple     | boolean | ``false``                   | |lit_VFIO_USER_REGION_WRITE_MULTI|_ commands are supported if the     |
+|                    |         |                             | value is ``true``.                                                    |
++--------------------+---------+-----------------------------+-----------------------------------------------------------------------+
+| sparse_mmap_fds    | boolean | ``false``                   | |lit_VFIO_REGION_INFO_CAP_SPARSE_MMAP_FDS|_ capability is supported   |
+|                    |         |                             | if the value is ``true``.                                             |
++--------------------+---------+-----------------------------+-----------------------------------------------------------------------+
+
+.. |lit_VFIO_USER_REGION_WRITE_MULTI| replace:: ``VFIO_USER_REGION_WRITE_MULTI``
+.. _lit_VFIO_USER_REGION_WRITE_MULTI: VFIO_USER_REGION_WRITE_MULTI_
+
+.. |lit_VFIO_REGION_INFO_CAP_SPARSE_MMAP_FDS| replace:: ``VFIO_REGION_INFO_CAP_SPARSE_MMAP_FDS``
+.. _lit_VFIO_REGION_INFO_CAP_SPARSE_MMAP_FDS: `VFIO sparse mmap fds cap header`_
 
 The ``twin_socket`` capability object holds these name/value pairs:
 
@@ -567,6 +571,8 @@ Reply
 
 The same message format is used in the server's reply with the semantics
 described above.
+
+.. _twin_socket_mode:
 
 If and only if the client has indicated support for twin-socket mode by setting
 ``twin_socket.supported`` to true in its capabilities, the server may optionally
@@ -599,6 +605,8 @@ in the reply:
 The twin-socket feature is optional, so some servers may not support it.
 However, for server implementations that do send server-to-client commands it is
 strongly recommended to implement twin-socket support.
+
+.. _VFIO_USER_DMA_MAP:
 
 ``VFIO_USER_DMA_MAP``
 ---------------------
@@ -1578,6 +1586,8 @@ is a client-side choice; servers should be prepared to handle both cases.
 
 This command message is sent from the client to the server to reset the device.
 Neither the request or reply have a payload.
+
+.. _VFIO_USER_REGION_WRITE_MULTI:
 
 ``VFIO_USER_REGION_WRITE_MULTI``
 --------------------------------
