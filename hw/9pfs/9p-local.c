@@ -54,28 +54,129 @@
 #define BTRFS_SUPER_MAGIC 0x9123683E
 #endif
 
-typedef struct {
-    int mountfd;
-} LocalData;
+/* Hardening: check path, abort if corrupted path detected */
+void local_path_sanity_check(const V9fsPath *path)
+{
+    const char *data = path->data;
+    const size_t size = path->size;
+    size_t len;
 
-int local_open_nofollow(FsContext *fs_ctx, const char *path, int flags,
+    if (!data) {
+        error_report("9pfs: FATAL: corrupted state detected: fid path "
+                     "has size %zu but no data", size);
+        abort();
+    }
+    /*
+     * 4 MiB is hard-coded and deliberately not PATH_MAX (usually
+     * 4k). The latter is the max. path size for a Linux syscall,
+     * which we legally surpass as we always walk and openat() paths
+     * element-wise.
+     */
+    if (size > 4 * 1024 * 1024) {
+        error_report("9pfs: FATAL: corrupted state detected: implausibly "
+                     "large fid path size %zu", size);
+        abort();
+    }
+    len = strnlen(data, size);
+    if (len != size - 1) {
+        /* Do not print the path, it is corrupted. */
+        if (len == size) {
+            error_report("9pfs: FATAL: corrupted state detected: fid "
+                         "path size %zu: no terminating NUL within the "
+                         "claimed window, string is at least %zu long",
+                         size, len);
+        } else {
+            error_report("9pfs: FATAL: corrupted state detected: fid "
+                         "path size %zu diverges from its actual "
+                         "string length %zu", size, len);
+        }
+        abort();
+    }
+}
+
+int local_open_nofollow(FsContext *fs_ctx, const char *_path, int flags,
                         mode_t mode)
 {
     LocalData *data = fs_ctx->private;
     int fd = data->mountfd;
+
+    /*
+     * Hardening: snapshot the FID path to prevent any mutations (by
+     * another thread) during the checks and individual directory
+     * walks below (i.e. preventing TOCTOU issues). This is usually
+     * not expected to happen, as we are holding a read lock on the
+     * path, but the impact of CVE-2026-93834 deserves more robust
+     * handling.
+     */
+    g_autofree char *snap = g_strdup(_path);
+    const char *path = snap;
+
+    if (!*path) {
+        /*
+         * Hardening: check for empty string.
+         *
+         * An empty string means the FID path is corrupted (the
+         * export's root FID path is a single "."), so stop with a
+         * loud failure instead of serving a corrupted state.
+         */
+        error_report("9pfs: FATAL: corrupted state detected: empty FID "
+                     "path");
+        abort();
+    }
 
     while (*path && fd != -1) {
         const char *c;
         int next_fd;
         char *head;
 
-        /* Only relative paths without consecutive slashes */
-        assert(*path != '/');
+        /*
+         * Hardening: check for leading slash.
+         *
+         * An absolute path or an empty path element at this point
+         * means the path is corrupted (the client supplied path was
+         * already translated by local_name_to_path() to a safe host
+         * path before).
+         */
+        if (*path == '/') {
+            /* Do not print this path: it is corrupted. */
+            error_report("9pfs: FATAL: corrupted state detected: FID "
+                         "path contains a leading or empty path "
+                         "component");
+            abort();
+        }
 
         head = g_strdup(path);
         c = qemu_strchrnul(path, '/');
+        /*
+         * Hardening: check for "..".
+         *
+         * Relative ".." path elements were already translated by
+         * local_name_to_path() before, so a ".." element at this
+         * point means a corrupted path.
+         */
+        if (c - path == 2 && head[0] == '.' && head[1] == '.') {
+            /* Do not print this path: it is corrupted. */
+            error_report("9pfs: FATAL: corrupted state detected: FID "
+                         "path contains a '..' component");
+            abort();
+        }
         if (*c) {
             /* Intermediate path element */
+
+            /*
+             * Hardening: check for trailing slash.
+             *
+             * Prevents calling openat() with an empty string (""). It
+             * would not actually be fatal, but this can only happen
+             * with a corrupted path. So abort, just to be sure.
+             */
+            if (c[1] == '\0') {
+                /* Do not print this path: it is corrupted. */
+                error_report("9pfs: FATAL: corrupted state detected: "
+                             "FID path ends with a '/' (empty final "
+                             "component)");
+                abort();
+            }
             head[c - path] = 0;
             path = c + 1;
             next_fd = openat_dir(fd, head);
@@ -185,6 +286,7 @@ static void local_mapped_file_attr(int dirfd, const char *name,
 
 static int local_lstat(FsContext *fs_ctx, V9fsPath *fs_path, struct stat *stbuf)
 {
+    local_path_sanity_check(fs_path);
     int err = -1;
     char *dirpath = g_path_get_dirname(fs_path->data);
     char *name = g_path_get_basename(fs_path->data);
@@ -510,6 +612,7 @@ static int local_closedir(FsContext *ctx, V9fsFidOpenState *fs)
 static int local_open(FsContext *ctx, V9fsPath *fs_path,
                       int flags, V9fsFidOpenState *fs)
 {
+    local_path_sanity_check(fs_path);
     int fd;
 
     fd = local_open_nofollow(ctx, fs_path->data, flags, 0);
@@ -523,6 +626,7 @@ static int local_open(FsContext *ctx, V9fsPath *fs_path,
 static int local_opendir(FsContext *ctx,
                          V9fsPath *fs_path, V9fsFidOpenState *fs)
 {
+    local_path_sanity_check(fs_path);
     int dirfd;
     DIR *stream;
 
@@ -825,6 +929,7 @@ static int local_fstat(FsContext *fs_ctx, int fid_type,
 static int local_open2(FsContext *fs_ctx, V9fsPath *dir_path, const char *name,
                        int flags, FsCred *credp, V9fsFidOpenState *fs)
 {
+    local_path_sanity_check(dir_path);
     int fd = -1;
     int err = -1;
     int dirfd;
