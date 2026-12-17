@@ -1522,6 +1522,22 @@ static void gic_dist_writel(void *opaque, hwaddr offset,
             mask = ALL_CPU_MASK;
             break;
         }
+        if (s->security_extn) {
+            /*
+             * With the Security Extensions implemented, a Non-secure write
+             * only forwards the SGI to target CPUs where it is configured as
+             * Group 1, and a Secure write forwards it only to target CPUs
+             * whose group matches GICD_SGIR.NSATT (bit 15).
+             */
+            bool nsatt = extract32(value, 15, 1);
+            bool want_group0 = attrs.secure && !nsatt;
+            int groupmask = s->irq_state[irq].group;
+
+            if (want_group0) {
+                groupmask = ~groupmask;
+            }
+            mask &= groupmask;
+        }
         GIC_DIST_SET_PENDING(irq, mask);
         target_cpu = ctz32(mask);
         while (target_cpu < GIC_NCPU) {
