@@ -4,10 +4,10 @@ Booting guest operating systems
 ===============================
 
 Hexagon VM guests require a Hexagon VM host. QEMU ships board-specific
-host firmware in ``pc-bios``. Guest operating systems boot with the
-``hexagon_loadlinux_*`` images; the ``hexagon_booter_*`` images run H2
-user programs instead (see :doc:`cdsp`). Select a matching machine,
-firmware, and guest memory layout from :doc:`cdsp`.
+host firmware in ``pc-bios``. Guest operating systems like linux and
+Zephyr can boot with the ``hexagon_minivm_*`` or ``hexagon_loadlinux_*`` images.
+The ``hexagon_booter_*`` images run H2 user programs (see :doc:`cdsp`).
+Select a matching machine, firmware, and guest memory layout from :doc:`cdsp`.
 
 Linux
 -----
@@ -28,6 +28,21 @@ For a preloaded kernel and separate initramfs:
 in QEMU's DTB; the guest and its VM host determine how those arguments
 are consumed. Add any platform-specific memory or delay-calibration
 parameters required by the kernel image.
+
+minivm
+------
+
+``minivm`` is another Hexagon VM host firmware.  QEMU ships a
+machine-specific minivm image for each supported DSP machine; use it with
+the same ``-kernel``, ``-initrd``, and ``-append`` options as H2 loadlinux.
+For example, boot Linux on the QCS6490 CDSP with:
+
+.. code-block:: sh
+
+    qemu-system-hexagon -M qcs6490-cdsp -display none -serial stdio \
+        -bios hexagon_minivm_qcs6490_cdsp \
+        -kernel ./vmlinux -initrd ./initramfs.cpio.gz \
+        -append "console=ttyAMA0 rdinit=/init"
 
 Guest operating systems on virt
 --------------------------------

@@ -8,6 +8,10 @@
   via "make -C roms hexagon-<machine>".  H2 is distributed under the terms
   given in "hexagon-hypervisor-license.txt".
 
+- hexagon_minivm_<machine> are minivm, a Hexagon Virtual Machine monitor.
+  (src https://gitlab.com/qemu-project/hexagonMVM).
+  minivm is distributed under the terms in "hexagon-minivm-license.txt".
+
 - The VGA BIOS and the Cirrus VGA BIOS come from the LGPL VGA bios
   project (http://www.nongnu.org/vgabios/).
 

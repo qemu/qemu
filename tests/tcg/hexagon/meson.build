@@ -58,6 +58,14 @@ tests += {
                    'qemu_args': ['-cpu', 'v79']},
   'v81_hvx.c': {'cflags': [cflags, '-mv81', '-mhvx', '-mhvx-ieee-fp'],
                'qemu_args': ['-cpu', 'v81']},
+  'qfloat_legacy.c': {'cflags': [cflags, '-mv73', '-mhvx'],
+                      'qemu_args': ['-cpu', 'v73']},
+  # QFloat as of v79: run again on v81 below.
+  'qfloat_ext.c': {
+    'cflags': [cflags, '-mv79', '-mhvx', '-mhvx-ieee-fp', '-O2'],
+    'qemu_args': ['-cpu', 'v79'],
+    'test_name': 'qfloat_ext-v79',
+  },
   'qfloat_v81.c': {'cflags': [cflags, '-mv81', '-mhvx', '-mhvx-ieee-fp'],
                    'qemu_args': ['-cpu', 'v81']},
   # HLX instructions use .word encodings.
@@ -162,6 +170,12 @@ tests += {
 }
 
 tests += [
+  {
+    'qfloat_ext.c': {
+      'qemu_args': ['-cpu', 'v81'],
+      'test_name': 'qfloat_ext-v81',
+    },
+  },
   {
     'hvx_ext.c': {
       'qemu_args': ['-cpu', 'v79'],

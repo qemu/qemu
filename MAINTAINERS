@@ -1399,6 +1399,7 @@ F: docs/devel/hexagon-sys.rst
 F: pc-bios/hexagon*
 F: roms/hexagon-hypervisor
 F: roms/hexagon-hypervisor-version
+F: roms/hexagonMVM
 
 LoongArch Machines
 ------------------

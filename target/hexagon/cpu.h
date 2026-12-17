@@ -30,7 +30,7 @@ typedef struct HexagonHLXContext HexagonHLXContext;
 #ifndef CONFIG_USER_ONLY
 #define NUM_GREGS 32
 #define GREG_WRITES_MAX 2
-#define NUM_SREGS 106
+#define NUM_SREGS 121
 #define SREG_WRITES_MAX 2
 #endif
 
@@ -39,6 +39,7 @@ typedef struct HexagonGlobalRegState HexagonGlobalRegState;
 typedef struct HexagonHVXContextState HexagonHVXContextState;
 typedef struct HexagonHLXState HexagonHLXState;
 typedef struct HexagonHMXContextState HexagonHMXContextState;
+typedef struct HexagonPMUState HexagonPMUState;
 
 #include "cpu-qom.h"
 #include "exec/cpu-common.h"
@@ -148,6 +149,51 @@ typedef struct HexagonHVXContext {
     MMQReg QRegs[NUM_QREGS];
 } QEMU_ALIGNED(16) HexagonHVXContext;
 
+#ifndef CONFIG_USER_ONLY
+/*
+ * Per-vCPU PMU tallies. Translated code addresses these directly (see the
+ * hex_pmu_tally TCG globals in translate.c), so they can't live in the
+ * "hexagon-pmu" QOM device, which holds the guest-configurable state shared
+ * by all threads. See hexagon_get_pmu_counter() in cpu_helper.c for how the
+ * two combine.
+ *
+ * Each tally is a named field and also an element of the tally[] array,
+ * so that code can address them by name or loop over all of them.  To add
+ * one, add it to HEX_PMU_TALLIES.
+ */
+#define HEX_PMU_TALLIES(X) \
+    X(num_packets) \
+    X(xe_packets) \
+    X(committed_loads) \
+    X(committed_stores) \
+    X(committed_memops) \
+    X(hvx_packets) \
+    X(hvx_pipe_alu) \
+    X(hvx_pipe_mpy) \
+    X(hvx_pipe_shift) \
+    X(hvx_pipe_perm) \
+    X(hlx_packets) \
+    X(hlx_slot_alu) \
+    X(hlx_slot_shift) \
+    X(hlx_slot_mpy) \
+    X(hlx_slot_ld) \
+    X(hlx_slot_st)
+
+#define HEX_PMU_TALLY_FIELD(f) uint32_t f;
+#define NUM_PMU_TALLIES \
+    (sizeof(struct { HEX_PMU_TALLIES(HEX_PMU_TALLY_FIELD) }) / sizeof(uint32_t))
+
+typedef union PMUTallies {
+    struct {
+        HEX_PMU_TALLIES(HEX_PMU_TALLY_FIELD)
+    };
+    uint32_t tally[NUM_PMU_TALLIES];
+} PMUTallies;
+
+/* The index in PMUTallies.tally[] of the tally named @f */
+#define PMU_TALLY_INDEX(f) (offsetof(PMUTallies, f) / sizeof(uint32_t))
+#endif
+
 typedef struct CPUArchState {
     target_ulong gpr[TOTAL_PER_THREAD_REGS];
     target_ulong pred[NUM_PREGS];
@@ -174,6 +220,8 @@ typedef struct CPUArchState {
     hex_lock_state_t k0_lock_state;
     uint32_t tlb_lock_count;
     uint32_t k0_lock_count;
+
+    PMUTallies pmu_tally;
 #endif
     uint32_t imprecise_exception;
     target_ulong new_value_usr;
@@ -252,6 +300,7 @@ struct ArchCPU {
     uint32_t htid;
     HexL2VicInterface *l2vic;
     HexagonHLXState *hlx;
+    HexagonPMUState *pmu;
 #endif
     HmxState *hmx;
     HmxConfig hmx_cfg;
@@ -271,6 +320,7 @@ FIELD(TB_FLAGS, MMU_INDEX, 1, 3)
 FIELD(TB_FLAGS, HVX_COPROC_ENABLED, 5, 1)
 FIELD(TB_FLAGS, CPU_MODE, 6, 2)
 FIELD(TB_FLAGS, SS_ACTIVE, 8, 1)
+FIELD(TB_FLAGS, PMU_ENABLED, 9, 1)
 FIELD(TB_FLAGS, HMX_COPROC_ENABLED, 15, 1)
 
 G_NORETURN void hexagon_raise_exception_err(CPUHexagonState *env,
@@ -283,7 +333,7 @@ G_NORETURN void hexagon_raise_exception_err(CPUHexagonState *env,
  * not stopped.
  */
 bool hexagon_thread_is_enabled(const CPUHexagonState *thread_env);
-uint32_t hexagon_greg_read(CPUHexagonState *env, uint32_t reg);
+uint32_t hexagon_greg_read(const CPUHexagonState *env, uint32_t reg);
 void hexagon_greg_write(CPUHexagonState *env, uint32_t reg, uint32_t val);
 void hexagon_cpu_soft_reset(CPUHexagonState *env);
 #endif

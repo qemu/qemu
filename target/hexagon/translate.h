@@ -33,9 +33,6 @@ typedef struct DisasContext {
     const HexagonCPUDef *hex_def;
     uint32_t next_PC;
     uint32_t mem_idx;
-    uint32_t num_packets;
-    uint32_t num_insns;
-    uint32_t num_hvx_insns;
     int reg_log[REG_WRITES_MAX];
     int reg_log_idx;
     DECLARE_BITMAP(regs_written, TOTAL_PER_THREAD_REGS);
@@ -114,6 +111,14 @@ typedef struct DisasContext {
     DECLARE_BITMAP(lregs_updated_tmp, NUM_LREGS);
     bool hmx_coproc_enabled;
     bool hmx_check_emitted;
+#ifndef CONFIG_USER_ONLY
+    bool pmu_enabled;
+    /*
+     * PMU events from packets already translated in this TB but not yet
+     * added to the vCPU's tallies; see gen_pmu_flush().
+     */
+    PMUTallies pmu_pend;
+#endif
 } DisasContext;
 
 bool is_gather_store_insn(DisasContext *ctx);
@@ -437,6 +442,9 @@ extern TCGv_i32 hex_t_sreg[NUM_SREGS];
 
 
 void hex_gen_exception_end_tb(DisasContext *ctx, int cause);
+#ifndef CONFIG_USER_ONLY
+void gen_pmu_flush(DisasContext *ctx);
+#endif
 
 void process_store(DisasContext *ctx, int slot_num);
 

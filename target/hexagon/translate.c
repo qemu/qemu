@@ -81,6 +81,14 @@ TCGv_ptr hex_hvx_ptr;
 #ifndef CONFIG_USER_ONLY
 TCGv_i32 hex_greg[NUM_GREGS];
 TCGv_i32 hex_t_sreg[NUM_SREGS];
+/*
+ * Per-vCPU PMU tallies, mapped onto the tally[] array of CPUHexagonState's
+ * embedded PMUTallies (see cpu.h).  Packet commit only accumulates
+ * translation-time constants in DisasContext.pmu_pend; gen_pmu_flush() adds
+ * them to these at the points where the tallies can be observed.  See
+ * update_pmu_counters().
+ */
+static TCGv_i32 hex_pmu_tally[NUM_PMU_TALLIES];
 #endif
 static TCGv_i32 hex_cause_code;
 
@@ -149,16 +157,6 @@ void gen_precise_exception(int cause, uint32_t PC)
                                tcg_constant_i32(PC));
 }
 
-static void gen_exec_counters(DisasContext *ctx)
-{
-    tcg_gen_addi_tl(hex_gpr[HEX_REG_QEMU_PKT_CNT],
-                    hex_gpr[HEX_REG_QEMU_PKT_CNT], ctx->num_packets);
-    tcg_gen_addi_tl(hex_gpr[HEX_REG_QEMU_INSN_CNT],
-                    hex_gpr[HEX_REG_QEMU_INSN_CNT], ctx->num_insns);
-    tcg_gen_addi_tl(hex_gpr[HEX_REG_QEMU_HVX_CNT],
-                    hex_gpr[HEX_REG_QEMU_HVX_CNT], ctx->num_hvx_insns);
-}
-
 static bool use_goto_tb(DisasContext *ctx, target_ulong dest)
 {
     return translator_use_goto_tb(&ctx->base, dest);
@@ -214,9 +212,8 @@ static void gen_end_tb_singlestep(DisasContext *ctx)
 
 static void gen_end_tb(DisasContext *ctx)
 {
-    gen_exec_counters(ctx);
-
 #ifndef CONFIG_USER_ONLY
+    gen_pmu_flush(ctx);
     if (ctx->ss_active) {
         gen_end_tb_singlestep(ctx);
         return;
@@ -260,7 +257,9 @@ static void gen_end_tb(DisasContext *ctx)
 
 void hex_gen_exception_end_tb(DisasContext *ctx, int cause)
 {
-    gen_exec_counters(ctx);
+#ifndef CONFIG_USER_ONLY
+    gen_pmu_flush(ctx);
+#endif
     gen_precise_exception(cause, ctx->pkt.pc);
     ctx->base.is_jmp = DISAS_NORETURN;
 }
@@ -282,7 +281,9 @@ static void gen_exception_decode_fail(DisasContext *ctx, int nwords, int cause)
     target_ulong fail_pc = ctx->base.pc_next;
 #endif
 
-    gen_exec_counters(ctx);
+#ifndef CONFIG_USER_ONLY
+    gen_pmu_flush(ctx);
+#endif
     tcg_gen_movi_tl(hex_gpr[HEX_REG_PC], fail_pc);
     gen_precise_exception(cause, fail_pc);
     ctx->base.is_jmp = DISAS_NORETURN;
@@ -405,6 +406,27 @@ static bool has_sreg_write_ends_tb(Packet const *pkt)
                 return true;
             }
             if (sreg_write_ends_tb(reg_num + 1)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* Does the packet read a UPMUCNT register, alone or as part of a pair? */
+static bool pkt_reads_upmucnt(Packet const *pkt)
+{
+    for (int i = 0; i < pkt->num_insns; i++) {
+        Insn const *insn = &pkt->insn[i];
+        int reg_num = insn->regno[1] + HEX_REG_SA0;
+
+        if (insn->opcode == A2_tfrcrr) {
+            if (reg_num >= HEX_REG_UPMUCNT0 && reg_num <= HEX_REG_UPMUCNT7) {
+                return true;
+            }
+        } else if (insn->opcode == A4_tfrcpp) {
+            if (reg_num + 1 >= HEX_REG_UPMUCNT0 &&
+                reg_num <= HEX_REG_UPMUCNT7) {
                 return true;
             }
         }
@@ -828,6 +850,26 @@ static void gen_start_packet(DisasContext *ctx)
     for (i = 0; i < ctx->greg_log_idx; i++) {
         int reg_num = ctx->greg_log[i];
         ctx->greg_new_value[reg_num] = tcg_temp_new();
+    }
+#endif
+
+#ifndef CONFIG_USER_ONLY
+    /*
+     * Privileged and guest instructions and UPMUCNT reads can read or write
+     * the PMU registers (or stop the thread), and a memory access can fault,
+     * which abandons the translation block, so make the tallies current
+     * first.
+     */
+    if (ctx->pmu_enabled &&
+        (check_for_attrib(&ctx->pkt, A_PRIV) ||
+         check_for_attrib(&ctx->pkt, A_GUEST) ||
+         check_for_attrib(&ctx->pkt, A_LOAD) ||
+         check_for_attrib(&ctx->pkt, A_STORE) ||
+         check_for_attrib(&ctx->pkt, A_CVI_VM) ||
+         check_for_attrib(&ctx->pkt, A_HLX_MEM) ||
+         check_for_attrib(&ctx->pkt, A_HMX) ||
+         pkt_reads_upmucnt(&ctx->pkt))) {
+        gen_pmu_flush(ctx);
     }
 #endif
 
@@ -1330,26 +1372,117 @@ static void gen_commit_hmx(DisasContext *ctx)
     }
 }
 
-static void update_exec_counters(DisasContext *ctx)
+#ifndef CONFIG_USER_ONLY
+/*
+ * Add the events accumulated in ctx->pmu_pend to the vCPU's tallies. The
+ * per-packet counts are translation-time constants, so packet commit only
+ * sums them in the DisasContext and this emits one update per event, not
+ * one per packet. It must run, in straight-line code, before anything that
+ * can observe or leave the tallies: every TB exit and exception, any packet
+ * that reads or writes a PMU register, and any packet that can fault, so
+ * that a fault only loses the packet that raised it.
+ */
+void gen_pmu_flush(DisasContext *ctx)
 {
-    int num_real_insns = 0;
-    int num_hvx_insns = 0;
+    if (!ctx->pmu_enabled) {
+        return;
+    }
+    for (int i = 0; i < NUM_PMU_TALLIES; i++) {
+        if (ctx->pmu_pend.tally[i]) {
+            tcg_gen_addi_i32(hex_pmu_tally[i], hex_pmu_tally[i],
+                             ctx->pmu_pend.tally[i]);
+        }
+    }
+    memset(&ctx->pmu_pend, 0, sizeof(ctx->pmu_pend));
+}
+
+/*
+ * Account for the packet just committed. Emits no TCG ops itself: it only
+ * accumulates counts in ctx->pmu_pend (see gen_pmu_flush()), and only when
+ * PMU_ENABLED is set for this TB (ctx->pmu_enabled), computed once in
+ * hexagon_get_tb_cpu_state() from SYSCFG.PM -- so a guest that hasn't
+ * enabled the PMU generates none of this code.
+ */
+static void update_pmu_counters(DisasContext *ctx)
+{
+    PMUTallies *pend = &ctx->pmu_pend;
+
+    if (!ctx->pmu_enabled) {
+        return;
+    }
 
     for (int i = 0; i < ctx->pkt.num_insns; i++) {
-        if (!ctx->pkt.insn[i].is_endloop &&
-            !ctx->pkt.insn[i].part1 &&
-            !GET_ATTRIB(ctx->pkt.insn[i].opcode, A_IT_NOP)) {
-            num_real_insns++;
+        int opcode = ctx->pkt.insn[i].opcode;
+
+        /*
+         * COMMITTED_LD/ST count scalar loads and stores only: memops have
+         * their own event, and loads and stores of the coprocessors are
+         * excluded.
+         */
+        if (GET_ATTRIB(opcode, A_MEMOP)) {
+            pend->committed_memops++;
+        } else if (!GET_ATTRIB(opcode, A_CVI) &&
+                   !GET_ATTRIB(opcode, A_HLX) &&
+                   !GET_ATTRIB(opcode, A_HMX)) {
+            if (GET_ATTRIB(opcode, A_LOAD)) {
+                pend->committed_loads++;
+            }
+            if (GET_ATTRIB(opcode, A_STORE)) {
+                pend->committed_stores++;
+            }
         }
-        if (GET_ATTRIB(ctx->pkt.insn[i].opcode, A_CVI)) {
-            num_hvx_insns++;
+        if (GET_ATTRIB(opcode, A_HLX)) {
+            /* The HLX pipes are the slots the instruction is restricted to. */
+            if (GET_ATTRIB(opcode, A_HLX_MEM)) {
+                if (GET_ATTRIB(opcode, A_LOAD)) {
+                    pend->hlx_slot_ld++;
+                } else if (GET_ATTRIB(opcode, A_STORE)) {
+                    pend->hlx_slot_st++;
+                }
+            } else if (GET_ATTRIB(opcode, A_HLX_MPY)) {
+                pend->hlx_slot_mpy++;
+            } else if (GET_ATTRIB(opcode, A_HLX_SHIFT)) {
+                pend->hlx_slot_shift++;
+            } else if (GET_ATTRIB(opcode, A_HLX_COMMON_ALU)) {
+                pend->hlx_slot_alu++;
+            }
+            continue;
+        }
+        if (!GET_ATTRIB(opcode, A_CVI)) {
+            continue;
+        }
+        /*
+         * Double-vector ops occupy two pipes of their kind.  Ops that can
+         * use more than one kind of pipe aren't attributed to any, as decode
+         * attributes alone don't say which pipe executes them.
+         */
+        if (GET_ATTRIB(opcode, A_CVI_VA)) {
+            pend->hvx_pipe_alu++;
+        } else if (GET_ATTRIB(opcode, A_CVI_VA_DV)) {
+            pend->hvx_pipe_alu += 2;
+        } else if (GET_ATTRIB(opcode, A_CVI_VX)) {
+            pend->hvx_pipe_mpy++;
+        } else if (GET_ATTRIB(opcode, A_CVI_VX_DV)) {
+            pend->hvx_pipe_mpy += 2;
+        } else if (GET_ATTRIB(opcode, A_CVI_VS)) {
+            pend->hvx_pipe_shift++;
+        } else if (GET_ATTRIB(opcode, A_CVI_VP)) {
+            pend->hvx_pipe_perm++;
         }
     }
 
-    ctx->num_packets++;
-    ctx->num_insns += num_real_insns;
-    ctx->num_hvx_insns += num_hvx_insns;
+    pend->num_packets++;
+    if (ctx->hvx_coproc_enabled) {
+        pend->xe_packets++;
+    }
+    if (ctx->pkt.pkt_has_hvx) {
+        pend->hvx_packets++;
+    }
+    if (ctx->pkt.pkt_has_hlx) {
+        pend->hlx_packets++;
+    }
 }
+#endif
 
 #ifndef CONFIG_USER_ONLY
 /*
@@ -1481,7 +1614,9 @@ static void gen_commit_packet(DisasContext *ctx)
     if (ctx->pkt.pkt_has_hmx) {
         gen_commit_hmx(ctx);
     }
-    update_exec_counters(ctx);
+#ifndef CONFIG_USER_ONLY
+    update_pmu_counters(ctx);
+#endif
 
     if (ctx->pkt.vhist_insn != NULL) {
         ctx->pre_commit = false;
@@ -1588,9 +1723,6 @@ static void hexagon_tr_init_disas_context(DisasContextBase *dcbase,
     uint32_t hex_flags = dcbase->tb->flags;
 
     ctx->mem_idx = FIELD_EX32(hex_flags, TB_FLAGS, MMU_INDEX);
-    ctx->num_packets = 0;
-    ctx->num_insns = 0;
-    ctx->num_hvx_insns = 0;
 #ifndef CONFIG_USER_ONLY
     ctx->hlx_coproc_enabled = hex_cpu->hlx != NULL &&
                               hex_cpu->hlx->contexts_bitmap != 0;
@@ -1605,6 +1737,8 @@ static void hexagon_tr_init_disas_context(DisasContextBase *dcbase,
     ctx->hvx_coproc_enabled =
         FIELD_EX32(hex_flags, TB_FLAGS, HVX_COPROC_ENABLED);
     ctx->hvx_check_emitted = false;
+    ctx->pmu_enabled = FIELD_EX32(hex_flags, TB_FLAGS, PMU_ENABLED);
+    memset(&ctx->pmu_pend, 0, sizeof(ctx->pmu_pend));
     ctx->cpu_mode = FIELD_EX32(hex_flags, TB_FLAGS, CPU_MODE);
     ctx->ss_active = FIELD_EX32(hex_flags, TB_FLAGS, SS_ACTIVE);
     if (ctx->ss_active) {
@@ -1685,7 +1819,9 @@ static void hexagon_tr_tb_stop(DisasContextBase *dcbase, CPUState *cpu)
 
     switch (ctx->base.is_jmp) {
     case DISAS_TOO_MANY:
-        gen_exec_counters(ctx);
+#ifndef CONFIG_USER_ONLY
+        gen_pmu_flush(ctx);
+#endif
         tcg_gen_movi_tl(hex_gpr[HEX_REG_PC], ctx->base.pc_next);
 #ifndef CONFIG_USER_ONLY
         if (ctx->ss_active) {
@@ -1729,6 +1865,14 @@ static char vstore_addr_names[VSTORES_MAX][NAME_LEN];
 static char vstore_size_names[VSTORES_MAX][NAME_LEN];
 static char vstore_pending_names[VSTORES_MAX][NAME_LEN];
 
+#ifndef CONFIG_USER_ONLY
+#define PMU_TALLY_NAME(f) "pmu_" #f,
+static const char * const pmu_tally_names[NUM_PMU_TALLIES] = {
+    HEX_PMU_TALLIES(PMU_TALLY_NAME)
+};
+#undef PMU_TALLY_NAME
+#endif
+
 void hexagon_translate_init(void)
 {
     int i;
@@ -1749,6 +1893,11 @@ void hexagon_translate_init(void)
                 offsetof(CPUHexagonState, t_sreg[i]),
                 hexagon_sregnames[i]);
         }
+    }
+    for (i = 0; i < NUM_PMU_TALLIES; i++) {
+        hex_pmu_tally[i] = tcg_global_mem_new_i32(tcg_env,
+            offsetof(CPUHexagonState, pmu_tally.tally[i]),
+            pmu_tally_names[i]);
     }
 #endif
     for (i = 0; i < TOTAL_PER_THREAD_REGS; i++) {

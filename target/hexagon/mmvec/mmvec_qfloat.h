@@ -92,6 +92,16 @@ typedef struct {
     int sign;
     bool zero;
     FloatParts64 parts;
+    /*
+     * The pre-v79 QFloat operations work on the integer significand, with
+     * its implicit bit, of the operand as it is encoded: the magnitude of
+     * a QF significand, or the magnitude of an IEEE one.  ieee is true for
+     * IEEE operands, whose sign is applied as a final negation, not
+     * within the significand.  lfrac is the number of its fraction bits.
+     */
+    uint32_t lsig;
+    int lfrac;
+    bool ieee;
 } unfloat;
 
 unfloat parse_hf(int16_t in);
@@ -110,6 +120,7 @@ uint64_t qfloat_round_ext_parts(unsigned size, FloatParts64 parts, int exp,
                                 bool deferred_sign,
                                 qfrnd_mode_enum_t qfrnd_mode);
 FloatParts64 qfloat_unfloat_parts(unfloat u);
+int qfloat_leading_exp(unfloat u, FloatParts64 parts);
 
 uint64_t handle_infinity_nan_add(unfloat u, unfloat v, uint64_t pos_nan_val,
                                  uint64_t neg_nan_val, uint64_t pos_inf_val,

@@ -75,6 +75,12 @@ default help:
 	@echo "  qboot              -- update qboot"
 	@echo "  hppa-firmware      -- update 32- and 64-bit hppa firmware"
 	@echo "  hexagon-qcs6490-cdsp -- update H2 firmware for qcs6490-cdsp"
+	@echo "  hexagon-minivm-qcs6490-cdsp -- update minivm firmware for qcs6490-cdsp"
+	@echo "  hexagon-minivm-sm8975-nsp -- update minivm firmware for sm8975-nsp"
+	@echo "  hexagon-minivm-sa8775p-cdsp -- update minivm firmware for sa8775p-cdsp"
+	@echo "  hexagon-minivm-sc8480xp-nsp0 -- update minivm firmware for sc8480xp-nsp0"
+	@echo "  hexagon-minivm-sa8797p-nsp0 -- update minivm firmware for sa8797p-nsp0"
+	@echo "  hexagon-minivm-sim -- update minivm firmware for the sim machine"
 	@echo "  hexagon-sm8975-nsp -- update H2 firmware for sm8975-nsp"
 	@echo "  hexagon-sa8775p-cdsp -- update H2 firmware for sa8775p-cdsp"
 	@echo "  hexagon-sc8480xp-nsp0 -- update H2 firmware for sc8480xp-nsp0"
@@ -246,6 +252,26 @@ hexagon_h2_common_flags = USE_PKW=0 TARGET=opt NULL_ANGEL_TRAP=1 \
 	H2K_GIT_COMMIT=0x$(shell echo $(H2K_COMMIT) | cut -c1-8) \
 	H2K_GIT_COMMIT_LONG=0x$(H2K_COMMIT) \
 	JFLAG=-j$(shell nproc)
+
+# Needs the Rust toolchain pinned by hexagonMVM and a Hexagon LLVM linker on
+# PATH.  The pinned toolchain is named in hexagonMVM/rust-toolchain.toml. get
+# it with rustup, e.g. "cd roms/hexagonMVM && rustup toolchain install".
+hexagon_minivm := hexagon-minivm-qcs6490-cdsp hexagon-minivm-sm8975-nsp \
+	hexagon-minivm-sa8775p-cdsp hexagon-minivm-sc8480xp-nsp0 \
+	hexagon-minivm-sa8797p-nsp0 hexagon-minivm-sim
+
+.PHONY: $(hexagon_minivm)
+hexagon-minivm-qcs6490-cdsp: minivm_load_addr = 0x88f00000
+hexagon-minivm-sa8775p-cdsp: minivm_load_addr = 0x9b800000
+hexagon-minivm-sc8480xp-nsp0: minivm_load_addr = 0x8d900000
+hexagon-minivm-sa8797p-nsp0: minivm_load_addr = 0x8d900000
+hexagon-minivm-sm8975-nsp: minivm_load_addr = 0x9b900000
+$(hexagon_minivm): hexagon-minivm-%:
+	$(MAKE) -C hexagonMVM minivm \
+		$(if $(minivm_load_addr),MINIVM_LOAD_ADDR=$(minivm_load_addr))
+	cp hexagonMVM/target/hexagon-unknown-none-elf/release/minivm \
+		../pc-bios/hexagon_minivm_$(subst -,_,$*)
+	chmod -x ../pc-bios/hexagon_minivm_$(subst -,_,$*)
 
 .PHONY: hexagon-qcs6490-cdsp hexagon-sm8975-nsp \
 	hexagon-sa8775p-cdsp hexagon-sc8480xp-nsp0 hexagon-sa8797p-nsp0 \
