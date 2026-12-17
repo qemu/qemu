@@ -47,6 +47,13 @@ typedef struct {
 static GHashTable *match_insn_records;
 static GMutex match_hash_lock;
 
+static void free_insn_record(gpointer data)
+{
+    Instruction *rec = data;
+
+    g_free(rec->disas);
+    g_free(rec);
+}
 
 static Instruction * get_insn_record(const char *disas, uint64_t vaddr, Match *m)
 {
@@ -54,10 +61,6 @@ static Instruction * get_insn_record(const char *disas, uint64_t vaddr, Match *m
     Instruction *record;
 
     g_mutex_lock(&match_hash_lock);
-
-    if (!match_insn_records) {
-        match_insn_records = g_hash_table_new(g_str_hash, g_str_equal);
-    }
 
     record = g_hash_table_lookup(match_insn_records, str_hash);
 
@@ -69,7 +72,8 @@ static Instruction * get_insn_record(const char *disas, uint64_t vaddr, Match *m
         record->vaddr = vaddr;
         record->match = m;
 
-        g_hash_table_insert(match_insn_records, str_hash, record);
+        g_hash_table_insert(match_insn_records,
+                            g_steal_pointer(&str_hash), record);
 
         g_string_prepend(ts, "Created record for: ");
         g_string_append(ts, "\n");
@@ -242,6 +246,7 @@ static void plugin_exit(void *p)
         qemu_plugin_scoreboard_free(m->counts);
     }
 
+    g_hash_table_destroy(match_insn_records);
     g_mutex_unlock(&match_hash_lock);
 
     g_array_free(matches, TRUE);
@@ -294,6 +299,8 @@ QEMU_PLUGIN_EXPORT int qemu_plugin_install(qemu_plugin_id_t id,
 
     insn_count = qemu_plugin_scoreboard_u64(
         qemu_plugin_scoreboard_new(sizeof(uint64_t)));
+    match_insn_records = g_hash_table_new_full(g_str_hash, g_str_equal,
+                                               g_free, free_insn_record);
 
     /* Register init, translation block and exit callbacks */
     qemu_plugin_register_vcpu_init_cb(id, vcpu_init, NULL);
