@@ -52,7 +52,7 @@ tests = {
   'test-envlist': [],
 }
 
-if have_virtfs
+if have_virtfs and have_system
   tests += {
     'test-9p-internals': [files('../../hw/9pfs/9p.c',
                                 '../../hw/9pfs/9p-local.c',
