@@ -32,9 +32,11 @@
 #include "hw/misc/lasi.h"
 #include "hw/scsi/ncr53c710.h"
 #include "hw/scsi/lasi_ncr710.h"
+#include "hw/audio/harmony.h"
 #include "hppa_hardware.h"
 #include "qemu/units.h"
 #include "qapi/error.h"
+#include "qapi/visitor.h"
 #include "net/net.h"
 #include "qemu/log.h"
 
@@ -46,6 +48,7 @@ struct HppaMachineState {
 
     DeviceState *lasi_dev;
     uint64_t memsplit_addr;
+    uint32_t cpu_mhz;
 };
 
 #define MIN_SEABIOS_HPPA_VERSION 26 /* require at least this fw version */
@@ -206,6 +209,7 @@ static FWCfgState *create_fw_cfg(MachineState *ms, PCIBus *pci_bus,
 {
     FWCfgState *fw_cfg;
     uint64_t val;
+    uint32_t val32;
     const char qemu_version[] = QEMU_VERSION;
     MachineClass *mc = MACHINE_GET_CLASS(ms);
     int btlb_entries = HPPA_BTLB_ENTRIES(&cpu[0]->env);
@@ -236,6 +240,10 @@ static FWCfgState *create_fw_cfg(MachineState *ms, PCIBus *pci_bus,
     val = cpu_to_le64(hpm->memsplit_addr);
     fw_cfg_add_file(fw_cfg, "/etc/hppa/memsplit-addr",
                     g_memdup2(&val, sizeof(val)), sizeof(val));
+
+    val32 = cpu_to_le32(hpm->cpu_mhz);
+    fw_cfg_add_file(fw_cfg, "/etc/hppa/cpu-mhz",
+                    g_memdup2(&val32, sizeof(val32)), sizeof(val32));
 
     val = cpu_to_le64(soft_power_reg);
     fw_cfg_add_file(fw_cfg, "/etc/hppa/power-button-addr",
@@ -271,6 +279,21 @@ static LasiState *lasi_init(void)
     return LASI_CHIP(dev);
 }
 
+/* Harmony audio, inside the LASI register block at LASI + 0x4000 */
+static void harmony_create(MachineState *machine, hwaddr addr, qemu_irq irq)
+{
+    DeviceState *dev = qdev_new(TYPE_HARMONY);
+
+    if (machine->audiodev) {
+        qdev_prop_set_string(dev, "audiodev", machine->audiodev);
+    }
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, irq);
+    memory_region_add_subregion_overlap(get_system_memory(), addr,
+                                        sysbus_mmio_get_region(
+                                            SYS_BUS_DEVICE(dev), 0), 1);
+}
+
 static DinoState *dino_init(MemoryRegion *addr_space)
 {
     DeviceState *dev;
@@ -302,6 +325,7 @@ static TranslateFn *machine_HP_common_init_cpus(MachineState *machine,
         cpu[i] = HPPA_CPU(cpu_create(machine->cpu_type));
         cpu[i]->env.cpu_hpa = initial_cpu_hpa + i * 0x1000;
     }
+    hppa_set_interval_timer_mhz(HPPA_COMMON_MACHINE(machine)->cpu_mhz);
 
     /* Initialize memory */
     if (hppa_is_pa20(&cpu[0]->env)) {
@@ -631,6 +655,7 @@ static void machine_HP_715_init(MachineState *machine)
     /* Create CPUs and RAM.  */
     translate = machine_HP_common_init_cpus(machine,
                     machine->smp.cpus <= 2 ? 0xfffbe000 : 0xfffa0000);
+    hpm->cpu_mhz = 64;
 
     if (hppa_is_pa20(&cpu[0]->env)) {
         error_report("The HP 715/64 workstation requires a 32-bit "
@@ -700,6 +725,9 @@ static void machine_HP_715_init(MachineState *machine)
                                     sysbus_mmio_get_region(SYS_BUS_DEVICE(dev), 0));
     }
 
+    harmony_create(machine, translate(NULL, LASI_HPA_715 + LASI_AUDIO),
+                   qdev_get_gpio_in(lasi_dev, LASI_IRQ_AUDIO_HPA));
+
     /* Add NICs, graphics & load firmware */
     machine_HP_common_init_tail(machine, NULL, translate, false);
 }
@@ -718,6 +746,7 @@ static void machine_HP_B160L_init(MachineState *machine)
 
     /* Create CPUs and RAM.  */
     translate = machine_HP_common_init_cpus(machine, 0xfffa0000);
+    hpm->cpu_mhz = 160;
 
     if (hppa_is_pa20(&cpu[0]->env)) {
         error_report("The HP B160L workstation requires a 32-bit "
@@ -779,6 +808,9 @@ static void machine_HP_B160L_init(MachineState *machine)
         lsi53c8xx_handle_legacy_cmdline(dev);
     }
 
+    harmony_create(machine, translate(NULL, LASI_HPA + LASI_AUDIO),
+                   qdev_get_gpio_in(lasi_dev, LASI_IRQ_AUDIO_HPA));
+
     /* Add NICs, graphics & load firmware */
     machine_HP_common_init_tail(machine, pci_bus, translate, false);
 }
@@ -811,10 +843,17 @@ static void machine_HP_C3700_init(MachineState *machine)
     MemoryRegion *addr_space = get_system_memory();
     TranslateFn *translate;
     MachineClass *mc = MACHINE_GET_CLASS(machine);
+    HppaMachineState *hpm = HPPA_COMMON_MACHINE(machine);
     bool is_C3700 = strcmp(mc->name, "C3700") == 0;
 
     /* Create CPUs and RAM.  */
     translate = machine_HP_common_init_cpus(machine, 0xfffa0000);
+
+    if (is_C3700) {
+        hpm->cpu_mhz = 750;
+    } else {
+        hpm->cpu_mhz = 1000;
+    }
 
     if (!hppa_is_pa20(&cpu[0]->env)) {
         error_report("The HP C3000 workstation requires a 64-bit CPU. "
@@ -957,6 +996,40 @@ static void hppa_nmi(NMIState *ns)
     }
 }
 
+static void hppa_machine_get_cpu_mhz(Object *obj, Visitor *v,
+                                     const char *name, void *opaque,
+                                     Error **errp)
+{
+    HppaMachineState *hpm = HPPA_COMMON_MACHINE(obj);
+
+    visit_type_uint32(v, name, &hpm->cpu_mhz, errp);
+}
+
+static void hppa_machine_set_cpu_mhz(Object *obj, Visitor *v,
+                                     const char *name, void *opaque,
+                                     Error **errp)
+{
+    HppaMachineState *hpm = HPPA_COMMON_MACHINE(obj);
+    uint32_t value;
+
+    if (!visit_type_uint32(v, name, &value, errp)) {
+        return;
+    }
+    /* the firmware computes the rate in Hz with 32-bit arithmetic */
+    if (value < 1 || value > 4000) {
+        error_setg(errp, "cpu-mhz must be between 1 and 4000");
+        return;
+    }
+    hpm->cpu_mhz = value;
+}
+
+static void hppa_machine_common_instance_init(Object *obj)
+{
+    HppaMachineState *hpm = HPPA_COMMON_MACHINE(obj);
+
+    hpm->cpu_mhz = CPU_CLOCK_MHZ;
+}
+
 static void hppa_machine_common_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -971,6 +1044,14 @@ static void hppa_machine_common_class_init(ObjectClass *oc, const void *data)
     mc->default_nic = "tulip";
 
     nc->raise_nmi = hppa_nmi;
+
+    object_class_property_add(oc, "cpu-mhz", "uint32",
+                              &uint32_type_info,
+                              hppa_machine_get_cpu_mhz,
+                              hppa_machine_set_cpu_mhz, NULL, NULL);
+    object_class_property_set_description(oc, "cpu-mhz",
+        "Rate of the CPU interval timer (CR16) in MHz, reported to the "
+        "firmware (default 250)");
 }
 
 static void HP_B160L_machine_init_class_init(ObjectClass *oc, const void *data)
@@ -987,6 +1068,7 @@ static void HP_B160L_machine_init_class_init(ObjectClass *oc, const void *data)
     mc->init = machine_HP_B160L_init;
     mc->is_default = true;
     mc->default_ram_size = 512 * MiB;
+    machine_add_audiodev_property(mc);
 }
 
 static void HP_C3700_machine_init_class_init(ObjectClass *oc, const void *data)
@@ -1027,6 +1109,12 @@ static void HP_A400_machine_init_class_init(ObjectClass *oc, const void *data)
  */
 static GlobalProperty hp_715_scsi_quirks[] = {
     { "scsi-hd", "quirk_mode_page_no_flexible_disk", "on" },
+    { "scsi-hd", "vendor", "SEAGATE" },
+    { "scsi-hd", "product", "ST12400N" }, /* at least 4194685 sectors */
+    { "scsi-hd", "ver", "8720" },
+    { "scsi-cd", "vendor", "TOSHIBA" },
+    { "scsi-cd", "product", "CD-ROM XM-5401TA" },
+    { "scsi-cd", "ver", "1036" },
 };
 
 static void HP_715_machine_init_class_init(ObjectClass *oc, const void *data)
@@ -1046,6 +1134,7 @@ static void HP_715_machine_init_class_init(ObjectClass *oc, const void *data)
     mc->default_cpu_type = TYPE_HPPA_CPU_PA_7300LC;
     mc->valid_cpu_types = valid_cpu_types;
     mc->init = machine_HP_715_init;
+    machine_add_audiodev_property(mc);
     /* can only support up to max. 8 CPUs due inventory major numbers */
     mc->max_cpus = MIN_CONST(HPPA_MAX_CPUS, 8);
     mc->default_ram_size = 256 * MiB;
@@ -1060,6 +1149,7 @@ static const TypeInfo hppa_machine_types[] = {
         .name           = TYPE_HPPA_COMMON_MACHINE,
         .parent         = TYPE_MACHINE,
         .instance_size  = sizeof(HppaMachineState),
+        .instance_init  = hppa_machine_common_instance_init,
         .class_init     = hppa_machine_common_class_init,
         .abstract       = true,
         .interfaces = (const InterfaceInfo[]) {
