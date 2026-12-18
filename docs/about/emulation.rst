@@ -1154,8 +1154,7 @@ one for your host and unpack it:
    # ARCH is your host's architecture: x86_64, aarch64 or riscv64. This example uses aarch64.
    # See https://github.com/rover2024/lorelei/releases
    ARCH=aarch64
-   VERSION=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
-         https://github.com/rover2024/lorelei/releases/latest | sed 's|.*/tag/v||')
+   VERSION=1.0.8.0
    wget "https://github.com/rover2024/lorelei/releases/download/v$VERSION/lorelei-devkit-$ARCH-$VERSION.tar.xz"
    tar -xf lorelei-devkit-$ARCH-$VERSION.tar.xz
    DEVKIT=lorelei-devkit-$ARCH
