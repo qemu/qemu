@@ -8158,7 +8158,7 @@ static gen_helper_gvec_4_ptr * const sve_fmaxp_zpzz_fns[4][2] = {
     { gen_helper_sve2_fmaxp_zpzz_s, gen_helper_sve2_ah_fmaxp_zpzz_s },
     { gen_helper_sve2_fmaxp_zpzz_d, gen_helper_sve2_ah_fmaxp_zpzz_d },
 };
-TRANS_FEAT(FMAXP, aa64_sme_or_sve, gen_gvec_fpst_arg_zpzz,
+TRANS_FEAT(FMAXP, aa64_sme_or_sve2, gen_gvec_fpst_arg_zpzz,
            sve_fmaxp_zpzz_fns[a->esz][s->fpcr_ah], a)
 
 static gen_helper_gvec_4_ptr * const sve_fminp_zpzz_fns[4][2] = {
@@ -8167,7 +8167,7 @@ static gen_helper_gvec_4_ptr * const sve_fminp_zpzz_fns[4][2] = {
     { gen_helper_sve2_fminp_zpzz_s, gen_helper_sve2_ah_fminp_zpzz_s },
     { gen_helper_sve2_fminp_zpzz_d, gen_helper_sve2_ah_fminp_zpzz_d },
 };
-TRANS_FEAT(FMINP, aa64_sme_or_sve, gen_gvec_fpst_arg_zpzz,
+TRANS_FEAT(FMINP, aa64_sme_or_sve2, gen_gvec_fpst_arg_zpzz,
            sve_fminp_zpzz_fns[a->esz][s->fpcr_ah], a)
 
 static bool do_fmmla(DisasContext *s, arg_rrrr_esz *a,

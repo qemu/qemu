@@ -1334,16 +1334,15 @@ static void gic_dist_writeb(void *opaque, hwaddr offset,
         }
 
         for (i = 0; i < 8; i++) {
-            if (s->security_extn && !attrs.secure &&
-                !GIC_DIST_TEST_GROUP(irq + i, 1 << cpu)) {
-                continue; /* Ignore Non-secure access of Group0 IRQ */
-            }
-
-            /* ??? This currently clears the pending bit for all CPUs, even
-               for per-CPU interrupts.  It's unclear whether this is the
-               correct behavior.  */
             if (value & (1 << i)) {
-                GIC_DIST_CLEAR_PENDING(irq + i, ALL_CPU_MASK);
+                int mask = (irq < GIC_INTERNAL) ? (1 << cpu) : ALL_CPU_MASK;
+
+                if (s->security_extn && !attrs.secure &&
+                    !GIC_DIST_TEST_GROUP(irq + i, 1 << cpu)) {
+                    continue; /* Ignore Non-secure access of Group0 IRQ */
+                }
+
+                GIC_DIST_CLEAR_PENDING(irq + i, mask);
             }
         }
     } else if (offset < 0x380) {
@@ -1521,6 +1520,22 @@ static void gic_dist_writel(void *opaque, hwaddr offset,
             DPRINTF("Bad Soft Int target filter\n");
             mask = ALL_CPU_MASK;
             break;
+        }
+        if (s->security_extn) {
+            /*
+             * With the Security Extensions implemented, a Non-secure write
+             * only forwards the SGI to target CPUs where it is configured as
+             * Group 1, and a Secure write forwards it only to target CPUs
+             * whose group matches GICD_SGIR.NSATT (bit 15).
+             */
+            bool nsatt = extract32(value, 15, 1);
+            bool want_group0 = attrs.secure && !nsatt;
+            int groupmask = s->irq_state[irq].group;
+
+            if (want_group0) {
+                groupmask = ~groupmask;
+            }
+            mask &= groupmask;
         }
         GIC_DIST_SET_PENDING(irq, mask);
         target_cpu = ctz32(mask);
@@ -2054,7 +2069,7 @@ static MemTxResult gic_do_hyp_write(void *opaque, hwaddr addr,
     GICState *s = *backref;
     int id = (backref - s->backref);
 
-    return gic_hyp_write(s, id + GIC_NCPU, addr, value, attrs);
+    return gic_hyp_write(s, id, addr, value, attrs);
 
 }
 

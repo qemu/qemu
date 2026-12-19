@@ -164,7 +164,7 @@ class Asset:
                         }
                     )
                     with urllib.request.urlopen(req) as resp:
-                        length_hdr = resp.getheader("Content-Length")
+                        length_hdr = resp.headers.get("Content-Length")
                         verbose = os.environ.get("QEMU_TEST_VERBOSE", False)
                         if tqdm is not None and verbose:
                             args = {

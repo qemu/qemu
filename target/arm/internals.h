@@ -1447,6 +1447,8 @@ typedef struct ARMVAParameters {
     bool ds         : 1;
     bool ha         : 1;
     bool hd         : 1;
+    /* TCR{2}_ELx.HAFT or VTCR_EL2.HAFT */
+    bool haft       : 1;
     ARMGranuleSize gran : 2;
     bool pie        : 1;
     bool aie        : 1;

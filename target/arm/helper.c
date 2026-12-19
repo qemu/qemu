@@ -10108,7 +10108,7 @@ ARMVAParameters aa64_va_parameters(CPUARMState *env, uint64_t va,
                                    bool el1_is_aa32)
 {
     uint64_t tcr = regime_tcr(env, mmu_idx);
-    bool epd, hpd, tsz_oob, ds, ha, hd, pie = false;
+    bool epd, hpd, tsz_oob, ds, ha, hd, haft = false, pie = false;
     bool mtx, aie = false;
     int select, tsz, tbi, max_tsz, min_tsz, ps, sh;
     ARMGranuleSize gran;
@@ -10127,6 +10127,7 @@ ARMVAParameters aa64_va_parameters(CPUARMState *env, uint64_t va,
              */
             hpd = true;
             pie = extract64(tcr, 36, 1) && cpu_isar_feature(aa64_s2pie, cpu);
+            haft = extract64(tcr, 44, 1) && cpu_isar_feature(aa64_haft, cpu);
         } else {
             hpd = extract32(tcr, 24, 1);
             if (r_el == 3) {
@@ -10134,10 +10135,14 @@ ARMVAParameters aa64_va_parameters(CPUARMState *env, uint64_t va,
                        && cpu_isar_feature(aa64_s1pie, cpu));
                 aie = (extract64(tcr, 37, 1)
                        && cpu_isar_feature(aa64_aie, cpu));
+                haft = (extract64(tcr, 42, 1)
+                        && cpu_isar_feature(aa64_haft, cpu));
             } else if (!arm_feature(env, ARM_FEATURE_EL3)
                        || (env->cp15.scr_el3 & SCR_TCR2EN)) {
                 pie = env->cp15.tcr2_el[2] & TCR2_PIE;
                 aie = env->cp15.tcr2_el[2] & TCR2_AIE;
+                haft = (env->cp15.tcr2_el[2] & TCR2_HAFT)
+                       && cpu_isar_feature(aa64_haft, cpu);
             }
         }
         epd = false;
@@ -10187,6 +10192,8 @@ ARMVAParameters aa64_va_parameters(CPUARMState *env, uint64_t va,
             && (r_el == 2 || (arm_hcrx_el2_eff(env) & HCRX_TCR2EN))) {
             pie = env->cp15.tcr2_el[r_el] & TCR2_PIE;
             aie = env->cp15.tcr2_el[r_el] & TCR2_AIE;
+            haft = (env->cp15.tcr2_el[r_el] & TCR2_HAFT)
+                   && cpu_isar_feature(aa64_haft, cpu);
         }
     }
     hpd |= pie;
@@ -10266,6 +10273,7 @@ ARMVAParameters aa64_va_parameters(CPUARMState *env, uint64_t va,
         .tsz_oob = tsz_oob,
         .ds = ds,
         .ha = ha,
+        .haft = ha && haft,
         .hd = ha && hd,
         .gran = gran,
         .pie = pie,

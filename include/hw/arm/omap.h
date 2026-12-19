@@ -266,33 +266,6 @@ struct omap_mpuio_s;
 
 struct omap_uwire_s;
 
-struct I2SCodec {
-    void *opaque;
-
-    /* The CPU can call this if it is generating the clock signal on the
-     * i2s port.  The CODEC can ignore it if it is set up as a clock
-     * master and generates its own clock.  */
-    void (*set_rate)(void *opaque, int in, int out);
-
-    void (*tx_swallow)(void *opaque);
-    qemu_irq rx_swallow;
-    qemu_irq tx_start;
-
-    int tx_rate;
-    int cts;
-    int rx_rate;
-    int rts;
-
-    struct i2s_fifo_s {
-        uint8_t *fifo;
-        int len;
-        int start;
-        int size;
-    } in, out;
-};
-struct omap_mcbsp_s;
-void omap_mcbsp_i2s_attach(struct omap_mcbsp_s *s, I2SCodec *slave);
-
 /* omap_lcdc.c */
 struct omap_lcd_panel_s;
 void omap_lcdc_reset(struct omap_lcd_panel_s *s);
@@ -306,16 +279,11 @@ struct omap_lcd_panel_s *omap_lcdc_init(MemoryRegion *sysmem,
 #define TYPE_OMAP_MMC "omap-mmc"
 OBJECT_DECLARE_SIMPLE_TYPE(OMAPMMCState, OMAP_MMC)
 
-DeviceState *omap_mmc_init(hwaddr base,
-                           MemoryRegion *sysmem,
-                           qemu_irq irq, qemu_irq dma[], omap_clk clk);
 /* TODO: clock framework (see above) */
 void omap_mmc_set_clk(DeviceState *dev, omap_clk clk);
 
 
 /* omap_i2c.c */
-I2CBus *omap_i2c_bus(DeviceState *omap_i2c);
-
 struct omap_mpu_state_s {
     ARMCPU *cpu;
 

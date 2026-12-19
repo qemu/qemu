@@ -542,10 +542,4 @@ static void omap_i2c_register_types(void)
     type_register_static(&omap_i2c_info);
 }
 
-I2CBus *omap_i2c_bus(DeviceState *omap_i2c)
-{
-    OMAPI2CState *s = OMAP_I2C(omap_i2c);
-    return s->bus;
-}
-
 type_init(omap_i2c_register_types)
