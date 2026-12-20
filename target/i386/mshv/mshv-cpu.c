@@ -28,6 +28,7 @@
 #include "emulate/x86_decode.h"
 #include "emulate/x86_emu.h"
 #include "emulate/x86_flags.h"
+#include "emulate/x86_mmu.h"
 #include "gdbstub/enums.h"
 
 #include "accel/accel-cpu-target.h"
@@ -159,9 +160,8 @@ static int get_xsave_state(CPUState *cpu)
     int ret;
     void *xsavec_buf;
     const size_t page = HV_HYP_PAGE_SIZE;
-    size_t xsavec_buf_len = page;
+    size_t xsavec_buf_len = mshv_state->xsavec_data_size;
 
-    /* TODO: should properly determine xsavec size based on CPUID */
     xsavec_buf = qemu_memalign(page, xsavec_buf_len);
     memset(xsavec_buf, 0, xsavec_buf_len);
 
@@ -174,11 +174,12 @@ static int get_xsave_state(CPUState *cpu)
     ret = ioctl(cpu_fd, MSHV_GET_VP_STATE, &args);
     if (ret < 0) {
         error_report("failed to get xsave state: %s", strerror(errno));
+        qemu_vfree(xsavec_buf);
         return -errno;
     }
 
     ret = decompact_xsave_area(xsavec_buf, xsavec_buf_len, env);
-    g_free(xsavec_buf);
+    qemu_vfree(xsavec_buf);
     if (ret < 0) {
         error_report("failed to decompact xsave area");
         return ret;
@@ -198,8 +199,8 @@ static int set_xsave_state(const CPUState *cpu)
     size_t page = HV_HYP_PAGE_SIZE, xsavec_buf_len;
 
     /* allocate and populate compacted buffer */
-    xsavec_buf = qemu_memalign(page, page);
-    xsavec_buf_len = page;
+    xsavec_buf_len = mshv_state->xsavec_data_size;
+    xsavec_buf = qemu_memalign(page, xsavec_buf_len);
 
     /* save registers to standard format buffer */
     x86_cpu_xsave_all_areas(x86cpu, env->xsave_buf, env->xsave_buf_len);
@@ -214,7 +215,7 @@ static int set_xsave_state(const CPUState *cpu)
     };
 
     ret = ioctl(cpu_fd, MSHV_SET_VP_STATE, &args);
-    g_free(xsavec_buf);
+    qemu_vfree(xsavec_buf);
     if (ret < 0) {
         error_report("failed to set xsave state: %s", strerror(errno));
         return -errno;
@@ -305,47 +306,6 @@ static int get_xc_reg(CPUState *cpu)
         return -1;
     }
     env->xcr0 = assocs[0].value.reg64;
-
-    return 0;
-}
-
-static int translate_gva(const CPUState *cpu, uint64_t gva, uint64_t *gpa,
-                         uint64_t flags)
-{
-    int ret;
-    int cpu_fd = mshv_vcpufd(cpu);
-    int vp_index = cpu->cpu_index;
-
-    hv_input_translate_virtual_address in = { 0 };
-    hv_output_translate_virtual_address out = { 0 };
-    struct mshv_root_hvcall args = {0};
-    uint64_t gva_page = gva >> HV_HYP_PAGE_SHIFT;
-
-    in.vp_index = vp_index;
-    in.control_flags = flags;
-    in.gva_page = gva_page;
-
-    /* create the hvcall envelope */
-    args.code = HVCALL_TRANSLATE_VIRTUAL_ADDRESS;
-    args.in_sz = sizeof(in);
-    args.in_ptr = (uint64_t) &in;
-    args.out_sz = sizeof(out);
-    args.out_ptr = (uint64_t) &out;
-
-    /* perform the call */
-    ret = mshv_hvcall(cpu_fd, &args);
-    if (ret < 0) {
-        error_report("Failed to invoke gva->gpa translation");
-        return -errno;
-    }
-
-    if (out.translation_result.result_code != HV_TRANSLATE_GVA_SUCCESS) {
-        error_report("Failed to translate gva (" TARGET_FMT_lx ") to gpa", gva);
-        return -1;
-    }
-
-    *gpa = ((out.gpa_page << HV_HYP_PAGE_SHIFT)
-         | (gva & ~(uint64_t)HV_HYP_PAGE_MASK));
 
     return 0;
 }
@@ -771,6 +731,7 @@ static int get_vcpu_events(CPUState *cpu)
     union hv_x64_pending_interruption_register pending_int;
     union hv_x64_interrupt_state_register int_state;
     union hv_x64_pending_exception_event pending_exc;
+    union hv_x64_pending_ext_int_event pending_ext_int;
     int ret;
 
     ret = mshv_get_generic_regs(cpu, assocs, ARRAY_SIZE(assocs));
@@ -782,6 +743,7 @@ static int get_vcpu_events(CPUState *cpu)
     pending_int.as_uint64 = assocs[0].value.reg64;
     int_state.as_uint64 = assocs[1].value.reg64;
     pending_exc = assocs[2].value.pending_exception_event;
+    pending_ext_int = assocs[2].value.pending_ext_int_event;
 
     /* Clear previous state. injected ints/excs are blanked w/ -1 */
     env->interrupt_injected    = -1;
@@ -841,14 +803,25 @@ static int get_vcpu_events(CPUState *cpu)
         env->hflags2 &= ~HF2_NMI_MASK;
     }
 
-    /* HV_REGISTER_PENDING_EVENT0: pending exception not yet injected */
+    /* HV_REGISTER_PENDING_EVENT0: event not yet injected */
     if (pending_exc.event_pending) {
-        env->exception_pending     = 1;
-        env->exception_nr          = pending_exc.vector;
-        env->has_error_code        = pending_exc.deliver_error_code;
-        env->error_code            = pending_exc.error_code;
-        env->exception_has_payload = (pending_exc.exception_parameter != 0);
-        env->exception_payload     = pending_exc.exception_parameter;
+        switch (pending_exc.event_type) {
+        case HV_X64_PENDING_EVENT_EXCEPTION:
+            env->exception_pending     = 1;
+            env->exception_nr          = pending_exc.vector;
+            env->has_error_code        = pending_exc.deliver_error_code;
+            env->error_code            = pending_exc.error_code;
+            env->exception_has_payload = pending_exc.exception_parameter != 0;
+            env->exception_payload     = pending_exc.exception_parameter;
+            break;
+        case HV_X64_PENDING_EVENT_EXT_INT:
+            env->interrupt_injected = pending_ext_int.vector;
+            break;
+        default:
+            error_report("unknown pending event type %u",
+                         pending_exc.event_type);
+            return -EINVAL;
+        }
     }
 
     /*
@@ -1711,27 +1684,55 @@ static inline MemTxAttrs get_mem_attrs(bool is_secure_mode)
     return memattr;
 }
 
-static void pio_read(uint64_t port, uint8_t *data, uintptr_t size,
-                     bool is_secure_mode)
+static int pio_read(uint16_t port, uint8_t *data, uintptr_t size,
+                    bool is_secure_mode)
 {
-    int ret = 0;
+    int ret;
     MemTxAttrs memattr = get_mem_attrs(is_secure_mode);
+
     ret = address_space_rw(&address_space_io, port, memattr, (void *)data, size,
                            false);
     if (ret != MEMTX_OK) {
-        error_report("Failed to read from port %lx: %d", port, ret);
-        abort();
+        error_report("Failed to read from port %x: %d", port, ret);
+        return -1;
     }
+
+    return 0;
 }
 
-static int pio_write(uint64_t port, const uint8_t *data, uintptr_t size,
+static int pio_write(uint16_t port, const uint8_t *data, uintptr_t size,
                      bool is_secure_mode)
 {
-    int ret = 0;
+    int ret;
     MemTxAttrs memattr = get_mem_attrs(is_secure_mode);
+
     ret = address_space_rw(&address_space_io, port, memattr, (void *)data, size,
                            true);
-    return ret;
+    if (ret != MEMTX_OK) {
+        error_report("Failed to write to port %x: %d", port, ret);
+        return -1;
+    }
+
+    return 0;
+}
+
+static void handle_io(CPUState *cpu, uint16_t port, void *buffer,
+                      int direction, int size, int count)
+{
+    uint8_t *data = buffer;
+    int i, ret;
+    MemTxAttrs memattr = {0};
+    bool write = (direction != 0);
+
+    for (i = 0; i < count; i++, data += size) {
+        ret = address_space_rw(&address_space_io, port, memattr, (void *)data,
+                               size, write);
+        if (ret != MEMTX_OK) {
+            error_report("Failed to %s port %x: %d",
+                         write ? "write to" : "read from", port, ret);
+            abort();
+        }
+    }
 }
 
 static int handle_pio_non_str(CPUState *cpu,
@@ -1812,202 +1813,68 @@ static int handle_pio_non_str(CPUState *cpu,
     return 0;
 }
 
-static int read_memory(const CPUState *cpu, uint64_t initial_gva,
-                       uint64_t initial_gpa, uint64_t gva, uint8_t *data,
-                       size_t len)
-{
-    int ret;
-    uint64_t gpa, flags;
-    uint64_t cur_gva = gva;
-    size_t page_left, chunk;
-    uint8_t *cur_data = data;
-
-    /*
-     * If the read spans multiple pages,
-     * we need to translate and read each page separately
-     */
-    while (len > 0) {
-        page_left = HV_HYP_PAGE_SIZE - (cur_gva & (HV_HYP_PAGE_SIZE - 1));
-        chunk = MIN(len, page_left);
-
-        if (cur_gva == initial_gva) {
-            gpa = initial_gpa;
-        } else {
-            flags = HV_TRANSLATE_GVA_VALIDATE_READ;
-            ret = translate_gva(cpu, cur_gva, &gpa, flags);
-            if (ret < 0) {
-                return -1;
-            }
-        }
-
-        ret = mshv_guest_mem_read(gpa, cur_data, chunk,
-                                  false, false);
-        if (ret < 0) {
-            error_report("failed to read guest mem");
-            return -1;
-        }
-
-        cur_gva += chunk;
-        cur_data += chunk;
-        len -= chunk;
-    }
-
-    return 0;
-}
-
-static int write_memory(const CPUState *cpu, uint64_t gva, const uint8_t *data,
-                        size_t len)
-{
-    int ret;
-    uint64_t gpa, flags;
-    uint64_t cur_gva = gva;
-    size_t page_left, chunk;
-    const uint8_t *cur_data = data;
-
-    /*
-     * If the write spans multiple pages,
-     * we need to translate and write each page separately
-     */
-    while (len > 0) {
-        page_left = HV_HYP_PAGE_SIZE - (cur_gva & (HV_HYP_PAGE_SIZE - 1));
-        chunk = MIN(len, page_left);
-
-        flags = HV_TRANSLATE_GVA_VALIDATE_WRITE;
-        ret = translate_gva(cpu, cur_gva, &gpa, flags);
-        if (ret < 0) {
-            error_report("failed to translate gva to gpa");
-            return -1;
-        }
-
-        ret = mshv_guest_mem_write(gpa, cur_data, chunk, false);
-        if (ret != MEMTX_OK) {
-            error_report("failed to write to mmio");
-            return -1;
-        }
-
-        cur_gva += chunk;
-        cur_data += chunk;
-        len -= chunk;
-    }
-
-    return 0;
-}
-
-static int handle_pio_str_write(CPUState *cpu,
-                                hv_x64_io_port_intercept_message *info,
-                                size_t repeat, uint16_t port,
-                                bool direction_flag)
-{
-    int ret;
-    uint64_t src;
-    uint8_t data[4] = { 0 };
-    size_t len = info->access_info.access_size;
-
-    src = linear_addr(cpu, info->rsi, R_DS);
-
-    for (size_t i = 0; i < repeat; i++) {
-        ret = read_memory(cpu, 0, 0, src, data, len);
-        if (ret < 0) {
-            error_report("Failed to read memory");
-            return -1;
-        }
-        ret = pio_write(port, data, len, false);
-        if (ret < 0) {
-            error_report("Failed to write to io port");
-            return -1;
-        }
-        src += direction_flag ? -len : len;
-        info->rsi += direction_flag ? -len : len;
-    }
-
-    return 0;
-}
-
-static int handle_pio_str_read(CPUState *cpu,
-                               hv_x64_io_port_intercept_message *info,
-                               size_t repeat, uint16_t port,
-                               bool direction_flag)
-{
-    int ret;
-    uint64_t dst;
-    size_t len = info->access_info.access_size;
-    uint8_t data[4] = { 0 };
-
-    dst = linear_addr(cpu, info->rdi, R_ES);
-
-    for (size_t i = 0; i < repeat; i++) {
-        pio_read(port, data, len, false);
-
-        ret = write_memory(cpu, dst, data, len);
-        if (ret < 0) {
-            error_report("Failed to write memory");
-            return -1;
-        }
-        dst += direction_flag ? -len : len;
-        info->rdi += direction_flag ? -len : len;
-    }
-
-    return 0;
-}
-
 static int handle_pio_str(CPUState *cpu, hv_x64_io_port_intercept_message *info)
 {
     uint8_t access_type = info->header.intercept_access_type;
-    uint16_t port = info->port_number;
-    bool repop = info->access_info.rep_prefix == 1;
-    size_t repeat = repop ? info->rcx : 1;
     size_t insn_len = info->header.instruction_length;
-    uint64_t rip;
-    bool direction_flag;
-    uint32_t reg_names[3];
-    uint64_t reg_values[3];
-    int ret;
+    bool success;
     X86CPU *x86_cpu = X86_CPU(cpu);
     CPUX86State *env = &x86_cpu->env;
+    struct x86_decode decode = { 0 };
+    x86_insn_stream stream = {
+        .bytes = info->instruction_bytes,
+        .len = insn_len,
+    };
+
+    if (info->access_info.access_size != 1 &&
+        info->access_info.access_size != 2 &&
+        info->access_info.access_size != 4) {
+        error_report("Invalid string pio access size: %u",
+                     info->access_info.access_size);
+        return -1;
+    }
+
+    if (insn_len == 0 ||
+        insn_len > info->instruction_byte_count ||
+        info->instruction_byte_count > sizeof(info->instruction_bytes)) {
+        error_report("Invalid string pio instruction length: %zu", insn_len);
+        return -1;
+    }
 
     load_regs(cpu);
 
-    direction_flag = (env->eflags & DESC_E_MASK) != 0;
-
-    if (access_type == HV_X64_INTERCEPT_ACCESS_TYPE_WRITE) {
-        ret = handle_pio_str_write(cpu, info, repeat, port, direction_flag);
-        if (ret < 0) {
-            error_report("Failed to handle pio str write");
-            return -1;
-        }
-        reg_names[0] = HV_X64_REGISTER_RSI;
-        reg_values[0] = info->rsi;
-    } else {
-        ret = handle_pio_str_read(cpu, info, repeat, port, direction_flag);
-        if (ret < 0) {
-            error_report("Failed to handle pio str read");
-            return -1;
-        }
-        reg_names[0] = HV_X64_REGISTER_RDI;
-        reg_values[0] = info->rdi;
+    if (decode_instruction_stream(env, &decode, &stream) != insn_len) {
+        error_report("String pio instruction length mismatch: "
+                     "decoded %d, expected %zu", decode.len, insn_len);
+        return -1;
     }
 
-    rip = info->header.rip + insn_len;
+    if (access_type == HV_X64_INTERCEPT_ACCESS_TYPE_WRITE
+        ? decode.cmd != X86_DECODE_CMD_OUTS
+        : decode.cmd != X86_DECODE_CMD_INS) {
+        error_report("String pio direction mismatch");
+        return -1;
+    }
 
-    if (cpu->vcpu_dirty) {
-        env->eip = rip;
-        if (access_type == HV_X64_INTERCEPT_ACCESS_TYPE_WRITE) {
-            env->regs[R_ESI] = info->rsi;
-        } else {
-            env->regs[R_EDI] = info->rdi;
-        }
-        /* Sync modified standard registers back and clear dirty. */
-        store_regs(cpu);
-        cpu->vcpu_dirty = false;
-    } else {
-        reg_names[1] = HV_X64_REGISTER_RIP;
-        reg_values[1] = rip;
+    if (decode.operand_size != info->access_info.access_size) {
+        error_report("String pio access size mismatch: decoded %d, expected %u",
+                     decode.operand_size, info->access_info.access_size);
+        return -1;
+    }
 
-        ret = set_x64_registers(cpu, reg_names, reg_values);
-        if (ret < 0) {
-            error_report("Failed to set x64 registers");
-            return -1;
-        }
+    if (!!decode.rep != !!info->access_info.rep_prefix) {
+        error_report("String pio REP prefix mismatch");
+        return -1;
+    }
+
+    success = exec_instruction(env, &decode);
+    store_regs(cpu);
+    cpu->vcpu_dirty = false;
+
+    if (!success) {
+        error_report("Failed to emulate string pio at " TARGET_FMT_lx,
+                     info->header.rip);
+        return -1;
     }
 
     return 0;
@@ -2097,6 +1964,119 @@ static int handle_exception_interrupt(CPUState *cpu,
     return 0;
 }
 
+static int set_pic_interrupt_window(CPUState *cpu, bool enabled)
+{
+    union hv_x64_deliverability_notifications_register notifications = { 0 };
+    struct hv_register_assoc assoc = { 0 };
+    AccelCPUState *cpu_state = cpu->accel;
+    int ret;
+
+    notifications.interrupt_notification = enabled;
+
+    assoc.name        = HV_REGISTER_DELIVERABILITY_NOTIFICATIONS;
+    assoc.value.reg64 = notifications.as_uint64;
+
+    /* we are already waiting for a PIC interrupt window */
+    if (cpu_state->pic_interrupt_window == enabled) {
+        return 0;
+    }
+
+    trace_mshv_set_pic_interrupt_window(cpu->cpu_index, enabled);
+
+    ret = mshv_set_generic_regs(cpu, &assoc, 1);
+    if (ret < 0) {
+        error_report("failed to set deliverability notifications register");
+        return ret;
+    }
+
+    cpu_state->pic_interrupt_window = enabled;
+    return 0;
+}
+
+static inline int request_pic_interrupt_window(CPUState *cpu)
+{
+    return set_pic_interrupt_window(cpu, true);
+}
+
+static inline int clear_pic_interrupt_window(CPUState *cpu)
+{
+    return set_pic_interrupt_window(cpu, false);
+}
+
+static int handle_interrupt_deliverable(CPUState *cpu,
+                                        const struct hyperv_message *msg)
+{
+    CPUX86State *env = &X86_CPU(cpu)->env;
+    struct hv_x64_interruption_deliverable_message info;
+    union hv_x64_pending_ext_int_event event = { 0 };
+    struct hv_register_assoc assocs[2] = { 0 };
+    struct hv_register_assoc *event_assoc = &assocs[0],
+                             *activity_assoc = &assocs[1];
+    union hv_internal_activity_register activity;
+    bool is_suspended;
+    int ret, vector;
+
+    memcpy(&info, msg->payload, sizeof(info));
+    if (info.deliverable_type != MSHV_HV_INTERRUPTION_TYPE_EXT_INT) {
+        error_report("unexpected deliverable interruption type %u",
+                     info.deliverable_type);
+        return -1;
+    }
+
+    ret = clear_pic_interrupt_window(cpu);
+    if (ret < 0) {
+        error_report("failed to clear PIC interrupt window");
+        return -1;
+    }
+
+    bql_lock();
+    cpu_reset_interrupt(cpu, CPU_INTERRUPT_HARD);
+    vector = cpu_get_pic_interrupt(env);
+    bql_unlock();
+
+    /* vector == -1 means the PIC has no longer a pending interrupt */
+    if (vector < 0) {
+        return 0;
+    }
+
+    trace_mshv_pic_interrupt(cpu->cpu_index, vector);
+
+    /* we check whether the vcpu is halted first */
+    activity_assoc->name = HV_REGISTER_INTERNAL_ACTIVITY_STATE;
+    ret = mshv_get_generic_regs(cpu, activity_assoc, 1);
+    if (ret < 0) {
+        error_report("failed to read activity state before PIC delivery");
+        return -1;
+    }
+
+    event.event_pending = 1;
+    event.event_type    = HV_X64_PENDING_EVENT_EXT_INT;
+    event.vector        = vector;
+
+    event_assoc->name                        = HV_REGISTER_PENDING_EVENT0;
+    event_assoc->value.pending_ext_int_event = event;
+
+    /*
+     * If the vcpu was hlt suspended we clear the suspend bit, otherwise we
+     * only set the pending event.
+     */
+    activity = activity_assoc->value.internal_activity;
+    is_suspended = activity.halt_suspend;
+    if (is_suspended) {
+        activity.halt_suspend = 0;
+        activity_assoc->value.internal_activity = activity;
+    }
+
+    ret = mshv_set_generic_regs(cpu, assocs, is_suspended ? 2 : 1);
+    if (ret < 0) {
+        error_report("failed to set pending event%s",
+                     is_suspended ? " and activity state" : "");
+        return ret;
+    }
+
+    return 0;
+}
+
 /*
  * Flip RFLAGS.TF like WHPX. Set it only on the live register, not env->eflags,
  * so a later store won't put it back.
@@ -2141,6 +2121,14 @@ int mshv_run_vcpu(int vm_fd, CPUState *cpu, hv_message *msg, MshvVmExit *exit)
             error_report("Failed to arm single-step (TF) on vcpu %d: %s",
                          cpu->cpu_index, strerror(-ret));
             *exit = MshvVmExitShutdown;
+            return -1;
+        }
+    }
+
+    if (cpu_test_interrupt(cpu, CPU_INTERRUPT_HARD)) {
+        ret = request_pic_interrupt_window(cpu);
+        if (ret < 0) {
+            error_report("failed to request PIC interrupt window");
             return -1;
         }
     }
@@ -2191,6 +2179,13 @@ int mshv_run_vcpu(int vm_fd, CPUState *cpu, hv_message *msg, MshvVmExit *exit)
             return -1;
         }
         return 0;
+    case HVMSG_X64_INTERRUPTION_DELIVERABLE:
+        ret = handle_interrupt_deliverable(cpu, msg);
+        if (ret < 0) {
+            return ret;
+        }
+        *exit = MshvVmExitIgnore;
+        return 0;
     default:
         break;
     }
@@ -2239,8 +2234,9 @@ int mshv_create_vcpu(int vm_fd, uint8_t vp_index, int *cpu_fd)
     };
     ret = ioctl(vm_fd, MSHV_CREATE_VP, &vp_arg);
     if (ret < 0) {
-        error_report("failed to create mshv vcpu: %s", strerror(errno));
-        return -1;
+        ret = -errno;
+        error_report("failed to create mshv vcpu: %s", strerror(-ret));
+        return ret;
     }
 
     *cpu_fd = ret;
@@ -2290,8 +2286,22 @@ static void read_segment_descriptor(CPUState *cpu,
     x86_set_segment_base(desc, seg->base);
 }
 
+static bool is_user_mode(CPUState *cpu)
+{
+    CPUX86State *env = &X86_CPU(cpu)->env;
+
+    /* If the guest is in real mode, it is not user mode. */
+    if (!(env->cr[0] & CR0_PG_MASK)) {
+        return false;
+    }
+
+    return (env->segs[R_CS].selector & 3) == 3 || (env->eflags & VM_MASK);
+}
+
 static const struct x86_emul_ops mshv_x86_emul_ops = {
     .read_segment_descriptor = read_segment_descriptor,
+    .is_user_mode = is_user_mode,
+    .handle_io = handle_io,
 };
 
 void mshv_init_mmio_emu(void)
@@ -2310,6 +2320,14 @@ void mshv_arch_init_vcpu(CPUState *cpu)
     void *mem = qemu_memalign(page, 2 * page);
     int ret;
     X86XSaveHeader *header;
+
+    /* get the xsave data size */
+    if (cpu == first_cpu) {
+        ret = mshv_get_max_xsave_size(mshv_state->vm,
+                                      &mshv_state->xsavec_data_size);
+        /* If this fails, something is broken */
+        assert(ret == 0);
+    }
 
     /* sanity check, to make sure we don't overflow the page */
     QEMU_BUILD_BUG_ON((MAX_REGISTER_COUNT
@@ -2340,9 +2358,7 @@ void mshv_arch_init_vcpu(CPUState *cpu)
 
     env->emu_mmio_buf = g_new(char, 4096);
 
-    /* Initialize XSAVE buffer page-aligned */
-    /* TODO: pick proper size based on CPUID */
-    xsave_len = page;
+    xsave_len = mshv_state->xsavec_data_size;
     env->xsave_buf = qemu_memalign(page, xsave_len);
     env->xsave_buf_len = xsave_len;
     memset(env->xsave_buf, 0, env->xsave_buf_len);
@@ -2419,22 +2435,6 @@ uint32_t mshv_get_supported_cpuid(uint32_t func, uint32_t idx, int reg)
          */
         ret &= ~CPUID_7_0_ECX_LA57;
     }
-    if (func == 0x07 && idx == 0 && reg == R_EDX) {
-        /*
-         * AMX TILE XSAVE state (XTILE_DATA) is 8KB, which exceeds the
-         * current fixed 4KB XSAVE buffer size. Filter until buffer
-         * sizing is computed dynamically from CPUID.
-         */
-        ret &= ~CPUID_7_0_EDX_AMX_TILE;
-        ret &= ~CPUID_7_0_EDX_AMX_BF16;
-        ret &= ~CPUID_7_0_EDX_AMX_INT8;
-    }
-    if (func == 0x07 && idx == 1 && reg == R_EAX) {
-        ret &= ~CPUID_7_1_EAX_AMX_FP16;
-    }
-    if (func == 0x07 && idx == 1 && reg == R_EDX) {
-        ret &= ~CPUID_7_1_EDX_AMX_COMPLEX;
-    }
 
     return ret;
 }
@@ -2465,6 +2465,11 @@ static int set_unimplemented_msr_action(int vm_fd)
         return -1;
     }
     return 0;
+}
+
+void mshv_arch_reset_vcpu(CPUState *cpu)
+{
+    mshv_init_synic(cpu);
 }
 
 int mshv_arch_post_init_vm(int vm_fd)

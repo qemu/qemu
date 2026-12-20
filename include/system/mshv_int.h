@@ -45,6 +45,7 @@ typedef struct MshvHvCallArgs {
 struct AccelCPUState {
     int cpufd;
     MshvHvCallArgs hvcall_args;
+    bool pic_interrupt_window;
 };
 
 typedef struct MshvMemoryListener {
@@ -81,6 +82,8 @@ struct MshvState {
     union hv_partition_processor_features processor_features;
     QTAILQ_HEAD(, MshvSwBreakpoint) sw_breakpoints;
     bool exception_intercepts_installed;
+    /* compacted xsave area size rounded up to the page size */
+    uint32_t xsavec_data_size;
 };
 
 typedef struct MshvMsiControl {
@@ -131,6 +134,7 @@ void mshv_arch_amend_proc_features(
 void mshv_arch_disable_partition_proc_features(
      union hv_partition_processor_features *disabled_features);
 int mshv_arch_post_init_vm(int vm_fd);
+int mshv_get_max_xsave_size(int vm_fd, uint32_t *size);
 int mshv_get_vp_state(int cpu_fd, struct mshv_get_set_vp_state *state);
 int mshv_set_vp_state(int cpu_fd, const struct mshv_get_set_vp_state *state);
 typedef struct mshv_root_hvcall mshv_root_hvcall;
@@ -172,5 +176,6 @@ int mshv_set_siefp(int cpu_fd, const uint8_t *page);
 bool mshv_synic_enabled(const CPUState *cpu);
 int mshv_get_synthetic_timers(int cpu_fd, uint8_t *state);
 int mshv_set_synthetic_timers(int cpu_fd, const uint8_t *state);
+void mshv_init_synic(CPUState *cpu);
 
 #endif
