@@ -467,6 +467,27 @@ void check_invalid_mmaps(void)
     fail_unless(addr == MAP_FAILED);
     fail_unless(errno == EFAULT);
 
+    /*
+     * A new size which is, or rounds up to, zero is invalid.  Use the raw
+     * syscall: musl's mremap() fails a new size of SIZE_MAX with ENOMEM
+     * before entering the kernel.
+     */
+    addr = mmap(NULL, pagesize, PROT_READ, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    fail_unless(addr != MAP_FAILED);
+    errno = 0;
+    fail_unless(syscall(SYS_mremap, addr, (size_t)pagesize, (size_t)0,
+                        MREMAP_MAYMOVE) == -1);
+    fail_unless(errno == EINVAL);
+    errno = 0;
+    fail_unless(syscall(SYS_mremap, addr, (size_t)0, (size_t)0,
+                        MREMAP_MAYMOVE) == -1);
+    fail_unless(errno == EINVAL);
+    errno = 0;
+    fail_unless(syscall(SYS_mremap, addr, (size_t)pagesize, SIZE_MAX,
+                        MREMAP_MAYMOVE) == -1);
+    fail_unless(errno == EINVAL);
+    munmap(addr, pagesize);
+
     fprintf(stdout, " passed\n");
 }
 
