@@ -23,6 +23,7 @@
 #include "block/export.h"
 #include "io/channel-socket.h"
 #include "crypto/tlscreds.h"
+#include "qapi/qapi-types-block-core.h"
 #include "qapi/error.h"
 #include "qemu/bswap.h"
 
@@ -491,6 +492,9 @@ const char *nbd_mode_lookup(NBDMode mode);
 
 /* nbd/client-connection.c */
 void nbd_client_connection_enable_retry(NBDClientConnection *conn);
+
+NbdClientConnectorState
+nbd_client_get_connector_state(NBDClientConnection *conn);
 
 NBDClientConnection *nbd_client_connection_new(const SocketAddress *saddr,
                                                bool do_negotiation,

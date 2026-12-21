@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+# group: rw auto quick
+#
+# Test the x-debug-query-nbd-client QMP command
+#
+# Copyright (C) 2026 OVHcloud
+#
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+import time
+import iotests
+
+
+iotests.script_initialize(supported_fmts=['qcow2'])
+nbd_sock = iotests.file_path('nbd-sock', base_dir=iotests.sock_dir)
+disk = iotests.file_path('disk')
+iotests.qemu_img_create('-f', iotests.imgfmt, disk, '1M')
+node_name = 'nbd0'
+
+
+def wait_for_state(virtm, state, connector_state):
+    with iotests.Timeout(30, f"did not reach {state}/{connector_state}"):
+        while True:
+            resp = virtm.qmp('x-debug-query-nbd-client', node_name=node_name)
+            resp_st = resp['return']['state']
+            resp_conn_st = resp['return']['connector']['state']
+            if resp_st == state and resp_conn_st == connector_state:
+                break
+            time.sleep(0.1)
+        iotests.log(resp)
+
+
+with iotests.VM() as vm:
+    vm.add_device('virtio-scsi,id=scsi0')
+    vm.launch()
+
+    # error when the node does not exist
+    iotests.log(vm.qmp('x-debug-query-nbd-client', node_name=node_name))
+
+    # error when the node is not an nbd client
+    vm.cmd('blockdev-add', driver='null-co', node_name='null0')
+    iotests.log(vm.qmp('x-debug-query-nbd-client', node_name='null0'))
+
+    # start the server
+    with iotests.qemu_nbd_popen('-k', nbd_sock, '-f', iotests.imgfmt, disk):
+        # add a nbd node
+        vm.cmd('blockdev-add', {
+            'driver': 'nbd',
+            'node-name': 'nbd0',
+            'server': {'type': 'unix', 'path': nbd_sock},
+            'reconnect-delay': 2,
+        })
+        vm.cmd('device_add', driver='scsi-hd', drive='nbd0', id='dev0')
+        # the client is connected
+        iotests.log(vm.qmp('x-debug-query-nbd-client', node_name=node_name))
+
+    # server is down. An IO moves it to the connecting-wait state
+    iotests.log(
+        vm.qmp('x-qemu-io', qdev='dev0', command='aio_write -P 0x5a 0 64k'))
+    wait_for_state(vm, 'connecting-wait', 'running')
+
+    # when reconnect delay is reached, we get to connecting-nowait
+    wait_for_state(vm, 'connecting-nowait', 'running')
+
+    # restart the server
+    with iotests.qemu_nbd_popen('-k', nbd_sock, '-f', iotests.imgfmt, disk):
+        # the connector gets to the parked state
+        wait_for_state(vm, 'connecting-nowait', 'parked')
+
+        # new request is successful and the client is back in connected
+        iotests.log(
+            vm.qmp('x-qemu-io', qdev='dev0', command='write -P 0x5a 0 64k'))
+        iotests.log(vm.qmp('x-debug-query-nbd-client', node_name=node_name))
+
+        # yanking the NBD node moves the client to the quit state
+        nbd_block_node = {'type': 'block-node', 'node-name': node_name}
+        iotests.log(vm.qmp('yank', instances=[nbd_block_node]))
+        iotests.log(vm.qmp('x-debug-query-nbd-client', node_name=node_name))

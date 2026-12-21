@@ -42,6 +42,10 @@ struct NBDClientConnection {
     bool do_negotiation;
     bool do_retry;
 
+    /*
+     * @mutex is taken under BDRVNBDState.requests_lock. Calling back into the
+     * block driver with it held is unsafe.
+     */
     QemuMutex mutex;
 
     NBDExportInfo updated_info;
@@ -76,6 +80,24 @@ struct NBDClientConnection {
 void nbd_client_connection_enable_retry(NBDClientConnection *conn)
 {
     conn->do_retry = true;
+}
+
+NbdClientConnectorState
+nbd_client_get_connector_state(NBDClientConnection *conn)
+{
+    NbdClientConnectorState ret;
+
+    WITH_QEMU_LOCK_GUARD(&conn->mutex) {
+        if (conn->running) {
+            ret = NBD_CLIENT_CONNECTOR_STATE_RUNNING;
+        } else if (conn->sioc) {
+            ret = NBD_CLIENT_CONNECTOR_STATE_PARKED;
+        } else {
+            ret = NBD_CLIENT_CONNECTOR_STATE_IDLE;
+        }
+    }
+
+    return ret;
 }
 
 NBDClientConnection *nbd_client_connection_new(const SocketAddress *saddr,

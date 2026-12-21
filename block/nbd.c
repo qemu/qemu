@@ -35,9 +35,11 @@
 #include "qemu/cutils.h"
 #include "qemu/main-loop.h"
 
+#include "qapi/qapi-commands-block-core.h"
 #include "qapi/qapi-visit-sockets.h"
 #include "qobject/qstring.h"
 #include "qapi/clone-visitor.h"
+#include "qapi/error.h"
 
 #include "block/qdict.h"
 #include "block/nbd.h"
@@ -58,13 +60,6 @@ typedef struct {
     bool receiving;         /* sleeping in the yield in nbd_receive_replies */
 } NBDClientRequest;
 
-typedef enum NBDClientState {
-    NBD_CLIENT_CONNECTING_WAIT,
-    NBD_CLIENT_CONNECTING_NOWAIT,
-    NBD_CLIENT_CONNECTED,
-    NBD_CLIENT_QUIT
-} NBDClientState;
-
 typedef struct BDRVNBDState {
     QIOChannel *ioc; /* The current I/O channel */
     NBDExportInfo info;
@@ -74,7 +69,7 @@ typedef struct BDRVNBDState {
      * reconnect_delay_timer.
      */
     QemuMutex requests_lock;
-    NBDClientState state;
+    NbdClientState state;
     CoQueue free_sema;
     unsigned in_flight;
     NBDClientRequest requests[MAX_NBD_REQUESTS];
@@ -176,17 +171,17 @@ static void coroutine_fn nbd_recv_coroutines_wake(BDRVNBDState *s)
 /* Called with s->requests_lock held.  */
 static void coroutine_fn nbd_channel_error_locked(BDRVNBDState *s, int ret)
 {
-    if (s->state == NBD_CLIENT_CONNECTED) {
+    if (s->state == NBD_CLIENT_STATE_CONNECTED) {
         qio_channel_shutdown(s->ioc, QIO_CHANNEL_SHUTDOWN_BOTH, NULL);
     }
 
     if (ret == -EIO) {
-        if (s->state == NBD_CLIENT_CONNECTED) {
-            s->state = s->reconnect_delay ? NBD_CLIENT_CONNECTING_WAIT :
-                                            NBD_CLIENT_CONNECTING_NOWAIT;
+        if (s->state == NBD_CLIENT_STATE_CONNECTED) {
+            s->state = s->reconnect_delay ? NBD_CLIENT_STATE_CONNECTING_WAIT :
+                                            NBD_CLIENT_STATE_CONNECTING_NOWAIT;
         }
     } else {
-        s->state = NBD_CLIENT_QUIT;
+        s->state = NBD_CLIENT_STATE_QUIT;
     }
 }
 
@@ -210,10 +205,10 @@ static void reconnect_delay_timer_cb(void *opaque)
 
     reconnect_delay_timer_del(s);
     WITH_QEMU_LOCK_GUARD(&s->requests_lock) {
-        if (s->state != NBD_CLIENT_CONNECTING_WAIT) {
+        if (s->state != NBD_CLIENT_STATE_CONNECTING_WAIT) {
             return;
         }
-        s->state = NBD_CLIENT_CONNECTING_NOWAIT;
+        s->state = NBD_CLIENT_STATE_CONNECTING_NOWAIT;
     }
     nbd_co_establish_connection_cancel(s->conn);
 }
@@ -243,7 +238,7 @@ static void nbd_teardown_connection(BlockDriverState *bs)
     }
 
     WITH_QEMU_LOCK_GUARD(&s->requests_lock) {
-        s->state = NBD_CLIENT_QUIT;
+        s->state = NBD_CLIENT_STATE_QUIT;
     }
 }
 
@@ -279,7 +274,7 @@ static bool nbd_client_will_reconnect(BDRVNBDState *s)
      * Called only after a socket error, so this is not performance sensitive.
      */
     QEMU_LOCK_GUARD(&s->requests_lock);
-    return s->state == NBD_CLIENT_CONNECTING_WAIT;
+    return s->state == NBD_CLIENT_STATE_CONNECTING_WAIT;
 }
 
 /*
@@ -371,7 +366,7 @@ int coroutine_fn nbd_co_do_establish_connection(BlockDriverState *bs,
 
     /* successfully connected */
     WITH_QEMU_LOCK_GUARD(&s->requests_lock) {
-        s->state = NBD_CLIENT_CONNECTED;
+        s->state = NBD_CLIENT_STATE_CONNECTED;
     }
 
     return 0;
@@ -380,15 +375,15 @@ int coroutine_fn nbd_co_do_establish_connection(BlockDriverState *bs,
 /* Called with s->requests_lock held.  */
 static bool nbd_client_connecting(BDRVNBDState *s)
 {
-    return s->state == NBD_CLIENT_CONNECTING_WAIT ||
-        s->state == NBD_CLIENT_CONNECTING_NOWAIT;
+    return s->state == NBD_CLIENT_STATE_CONNECTING_WAIT ||
+        s->state == NBD_CLIENT_STATE_CONNECTING_NOWAIT;
 }
 
 /* Called with s->requests_lock taken.  */
 static void coroutine_fn GRAPH_RDLOCK nbd_reconnect_attempt(BDRVNBDState *s)
 {
     int ret;
-    bool blocking = s->state == NBD_CLIENT_CONNECTING_WAIT;
+    bool blocking = s->state == NBD_CLIENT_STATE_CONNECTING_WAIT;
 
     /*
      * Now we are sure that nobody is accessing the channel, and no one will
@@ -402,7 +397,7 @@ static void coroutine_fn GRAPH_RDLOCK nbd_reconnect_attempt(BDRVNBDState *s)
     if (blocking && !s->reconnect_delay_timer) {
         /*
          * It's the first reconnect attempt after switching to
-         * NBD_CLIENT_CONNECTING_WAIT
+         * NBD_CLIENT_STATE_CONNECTING_WAIT
          */
         g_assert(s->reconnect_delay);
         reconnect_delay_timer_init(s,
@@ -517,17 +512,17 @@ nbd_co_send_request(BlockDriverState *bs, NBDRequest *request,
 
     qemu_mutex_lock(&s->requests_lock);
     while (s->in_flight == MAX_NBD_REQUESTS ||
-           (s->state != NBD_CLIENT_CONNECTED && s->in_flight > 0)) {
+           (s->state != NBD_CLIENT_STATE_CONNECTED && s->in_flight > 0)) {
         qemu_co_queue_wait(&s->free_sema, &s->requests_lock);
     }
 
     s->in_flight++;
-    if (s->state != NBD_CLIENT_CONNECTED) {
+    if (s->state != NBD_CLIENT_STATE_CONNECTED) {
         if (nbd_client_connecting(s)) {
             nbd_reconnect_attempt(s);
             qemu_co_queue_restart_all(&s->free_sema);
         }
-        if (s->state != NBD_CLIENT_CONNECTED) {
+        if (s->state != NBD_CLIENT_STATE_CONNECTED) {
             rc = -EIO;
             goto err;
         }
@@ -1573,7 +1568,7 @@ static void nbd_yank(void *opaque)
 
     QEMU_LOCK_GUARD(&s->requests_lock);
     qio_channel_shutdown(s->ioc, QIO_CHANNEL_SHUTDOWN_BOTH, NULL);
-    s->state = NBD_CLIENT_QUIT;
+    s->state = NBD_CLIENT_STATE_QUIT;
 }
 
 static void nbd_client_close(BlockDriverState *bs)
@@ -2016,7 +2011,7 @@ static int nbd_open(BlockDriverState *bs, QDict *options, int flags,
                         s->open_timeout * NANOSECONDS_PER_SECOND);
     }
 
-    s->state = NBD_CLIENT_CONNECTING_WAIT;
+    s->state = NBD_CLIENT_STATE_CONNECTING_WAIT;
     ret = nbd_do_establish_connection(bs, true, errp);
     if (ret < 0) {
         goto fail;
@@ -2185,8 +2180,8 @@ static void nbd_cancel_in_flight(BlockDriverState *bs)
     reconnect_delay_timer_del(s);
 
     qemu_mutex_lock(&s->requests_lock);
-    if (s->state == NBD_CLIENT_CONNECTING_WAIT) {
-        s->state = NBD_CLIENT_CONNECTING_NOWAIT;
+    if (s->state == NBD_CLIENT_STATE_CONNECTING_WAIT) {
+        s->state = NBD_CLIENT_STATE_CONNECTING_NOWAIT;
     }
     qemu_mutex_unlock(&s->requests_lock);
 
@@ -2304,6 +2299,37 @@ static BlockDriver bdrv_nbd_unix = {
     .bdrv_attach_aio_context    = nbd_attach_aio_context,
     .bdrv_detach_aio_context    = nbd_detach_aio_context,
 };
+
+XDbgNbdClient *qmp_x_debug_query_nbd_client(const char *node_name,
+                                            Error **errp)
+{
+    BlockDriverState *bs;
+    BDRVNBDState *s;
+    XDbgNbdClient *info;
+
+    bs = bdrv_find_node(node_name);
+    if (!bs) {
+        error_setg(errp, "Node '%s' not found", node_name);
+        return NULL;
+    }
+
+    if (bs->drv != &bdrv_nbd &&
+        bs->drv != &bdrv_nbd_tcp &&
+        bs->drv != &bdrv_nbd_unix) {
+        error_setg(errp, "Node '%s' is not an NBD client", node_name);
+        return NULL;
+    }
+
+    s = bs->opaque;
+    info = g_new0(XDbgNbdClient, 1);
+    WITH_QEMU_LOCK_GUARD(&s->requests_lock) {
+        info->state = s->state;
+        info->connector = g_new0(XDbgNbdClientConnector, 1);
+        info->connector->state = nbd_client_get_connector_state(s->conn);
+    }
+
+    return info;
+}
 
 static void bdrv_nbd_init(void)
 {
