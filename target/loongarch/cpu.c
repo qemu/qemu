@@ -481,6 +481,10 @@ static void loongarch_la664_initfn(Object *obj)
 
     loongarch_la464_initfn(obj);
 
+    data = FIELD_DP32(cpu->env.cpucfg[0], CPUCFG0, PRID, 0);
+    cpu->env.cpucfg[0] = FIELD_DP32(data, CPUCFG0, SERID, PRID_SERIES_LA664);
+    memccpy(&cpu->env.cpu_id, CPU_MODEL_3A6000, 0, 8);
+
     cpu->env.cpucfg[2] = FIELD_DP32(cpu->env.cpucfg[2], CPUCFG2, HPTW, 1);
     cpu->ptw = ON_OFF_AUTO_AUTO;
     cpu->env.cpucfg[1] = FIELD_DP32(cpu->env.cpucfg[1], CPUCFG1, MSG_INT, 1);

@@ -310,6 +310,7 @@ typedef struct CPUTimerState {
 
 #define CPU_VENDOR_LOONGSON   "Loongson"
 #define CPU_MODEL_3A5000      "3A5000"
+#define CPU_MODEL_3A6000      "3A6000"
 #define CPU_MODEL_1C101       "1C101"
 typedef struct CPUSysState {
     /* LoongArch CSRs */
