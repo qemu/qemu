@@ -53,9 +53,10 @@ this code that are retained.
 
 #include "fpu/softfloat-types.h"
 
-static inline void set_float_detect_tininess(bool val, float_status *status)
+static inline void set_float_detect_tininess(FloatTininess val,
+                                             float_status *status)
 {
-    status->tininess_before_rounding = val;
+    status->tininess = val;
 }
 
 static inline void set_float_rounding_mode(FloatRoundMode val,

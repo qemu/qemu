@@ -50,9 +50,54 @@ static uint32_t soft_to_fpcr_exc(CPUAlphaState *env)
         ret |= CONVERT_BIT(exc, float_flag_overflow, FPCR_OVF);
         ret |= CONVERT_BIT(exc, float_flag_underflow, FPCR_UNF);
         ret |= CONVERT_BIT(exc, float_flag_inexact, FPCR_INE);
+        /* Flushing a tiny result raises underflow and inexact. */
+        if (exc & float_flag_output_denormal_flushed) {
+            ret |= FPCR_UNF | FPCR_INE;
+        }
     }
 
     return ret;
+}
+
+/*
+ * Set the exceptions of an S or T format result that may be tiny.
+ * A tiny result flushed to zero is +0, whatever the sign of the result.
+ */
+static float32 s_result(CPUAlphaState *env, float32 r)
+{
+    if (get_float_exception_flags(&FP_STATUS)
+        & float_flag_output_denormal_flushed) {
+        r = float32_zero;
+    }
+    env->error_code = soft_to_fpcr_exc(env);
+    return r;
+}
+
+static float64 t_result(CPUAlphaState *env, float64 r)
+{
+    if (get_float_exception_flags(&FP_STATUS)
+        & float_flag_output_denormal_flushed) {
+        r = float64_zero;
+    }
+    env->error_code = soft_to_fpcr_exc(env);
+    return r;
+}
+
+/*
+ * Under Linux, a denormal operand traps for software completion unless
+ * DNZ is set, and the kernel's emulation detects tininess after rounding.
+ * A tiny sum or difference is exact, so add and subtract need not set it.
+ */
+static void set_operand_tininess(CPUAlphaState *env, bool denormal)
+{
+#ifdef CONFIG_USER_ONLY
+    FloatTininess t = float_tininess_after_formatting;
+
+    if (unlikely(denormal) && !get_flush_inputs_to_zero(&FP_STATUS)) {
+        t = float_tininess_after_rounding;
+    }
+    set_float_detect_tininess(t, &FP_STATUS);
+#endif
 }
 
 static void fp_exc_raise1(CPUAlphaState *env, uintptr_t retaddr,
@@ -86,9 +131,23 @@ void HELPER(fp_exc_raise)(CPUAlphaState *env, uint32_t ignore, uint32_t regno)
 /* Raise exceptions for ieee fp insns with software completion.  */
 void HELPER(fp_exc_raise_s)(CPUAlphaState *env, uint32_t ignore, uint32_t regno)
 {
-    uint32_t exc = env->error_code & ~ignore;
+    uint32_t exc = env->error_code;
+
+#ifdef CONFIG_USER_ONLY
+    /*
+     * An integer overflow that is not ignored traps for software
+     * completion. The kernel's emulation reports it as invalid and
+     * drops the inexact that the hardware recorded with it.
+     */
+    if (exc & ~ignore & FPCR_IOV) {
+        exc = (exc & ~FPCR_INE) | FPCR_INV;
+    }
+#endif
+
+    /* The qualifiers suppress traps, not the recording of exceptions. */
+    env->fpcr |= exc;
+    exc &= ~ignore;
     if (exc) {
-        env->fpcr |= exc;
         exc &= env->fpcr_exc_enable;
         /*
          * In system mode, the software handler gets invoked
@@ -219,7 +278,7 @@ uint64_t HELPER(adds)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = s_to_float32(a);
     fb = s_to_float32(b);
     fr = float32_add(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_fpcr_exc(env);
+    fr = s_result(env, fr);
 
     return float32_to_s(fr);
 }
@@ -231,7 +290,7 @@ uint64_t HELPER(subs)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = s_to_float32(a);
     fb = s_to_float32(b);
     fr = float32_sub(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_fpcr_exc(env);
+    fr = s_result(env, fr);
 
     return float32_to_s(fr);
 }
@@ -242,8 +301,10 @@ uint64_t HELPER(muls)(CPUAlphaState *env, uint64_t a, uint64_t b)
 
     fa = s_to_float32(a);
     fb = s_to_float32(b);
+    set_operand_tininess(env, float32_is_denormal(fa) ||
+                              float32_is_denormal(fb));
     fr = float32_mul(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_fpcr_exc(env);
+    fr = s_result(env, fr);
 
     return float32_to_s(fr);
 }
@@ -254,8 +315,10 @@ uint64_t HELPER(divs)(CPUAlphaState *env, uint64_t a, uint64_t b)
 
     fa = s_to_float32(a);
     fb = s_to_float32(b);
+    set_operand_tininess(env, float32_is_denormal(fa) ||
+                              float32_is_denormal(fb));
     fr = float32_div(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_fpcr_exc(env);
+    fr = s_result(env, fr);
 
     return float32_to_s(fr);
 }
@@ -296,7 +359,7 @@ uint64_t HELPER(addt)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = t_to_float64(a);
     fb = t_to_float64(b);
     fr = float64_add(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_fpcr_exc(env);
+    fr = t_result(env, fr);
 
     return float64_to_t(fr);
 }
@@ -308,7 +371,7 @@ uint64_t HELPER(subt)(CPUAlphaState *env, uint64_t a, uint64_t b)
     fa = t_to_float64(a);
     fb = t_to_float64(b);
     fr = float64_sub(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_fpcr_exc(env);
+    fr = t_result(env, fr);
 
     return float64_to_t(fr);
 }
@@ -319,8 +382,10 @@ uint64_t HELPER(mult)(CPUAlphaState *env, uint64_t a, uint64_t b)
 
     fa = t_to_float64(a);
     fb = t_to_float64(b);
+    set_operand_tininess(env, float64_is_denormal(fa) ||
+                              float64_is_denormal(fb));
     fr = float64_mul(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_fpcr_exc(env);
+    fr = t_result(env, fr);
 
     return float64_to_t(fr);
 }
@@ -331,8 +396,10 @@ uint64_t HELPER(divt)(CPUAlphaState *env, uint64_t a, uint64_t b)
 
     fa = t_to_float64(a);
     fb = t_to_float64(b);
+    set_operand_tininess(env, float64_is_denormal(fa) ||
+                              float64_is_denormal(fb));
     fr = float64_div(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_fpcr_exc(env);
+    fr = t_result(env, fr);
 
     return float64_to_t(fr);
 }
@@ -420,8 +487,9 @@ uint64_t HELPER(cvtts)(CPUAlphaState *env, uint64_t a)
     float32 fr;
 
     fa = t_to_float64(a);
+    set_operand_tininess(env, float64_is_denormal(fa));
     fr = float64_to_float32(fa, &FP_STATUS);
-    env->error_code = soft_to_fpcr_exc(env);
+    fr = s_result(env, fr);
 
     return float32_to_s(fr);
 }

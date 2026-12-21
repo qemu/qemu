@@ -426,7 +426,7 @@ static void partsN(uncanon_normal)(FloatPartsN *p, float_status *s,
         bool has_pseudo_denormals = fmt->has_explicit_bit &&
             (get_floatx80_behaviour(s) & floatx80_pseudo_denormal_valid);
 
-        if (!is_tiny) {
+        if (!is_tiny && s->tininess != float_tininess_after_formatting) {
             FloatPartsN discard;
             is_tiny = !fracN(addi)(&discard, p, inc);
         }
@@ -461,6 +461,11 @@ static void partsN(uncanon_normal)(FloatPartsN *p, float_status *s,
             flags |= float_flag_inexact;
             fracN(addi)(p, p, inc);
             p->frac_lo &= ~round_mask;
+        }
+
+        if (s->tininess == float_tininess_after_formatting) {
+            /* Tiny unless rounding produced a normal number. */
+            is_tiny = !(p->frac_hi & DECOMPOSED_IMPLICIT_BIT);
         }
 
         exp = (p->frac_hi & DECOMPOSED_IMPLICIT_BIT) && !has_pseudo_denormals;

@@ -27,6 +27,7 @@ tests += {
   'test-cond.c': {},
   'test-cvttq.c': {},
   'test-ovf.c': {},
+  'test-underflow.c': {},
 }
 
 tests += {
