@@ -17,17 +17,18 @@
 
 VERSION {
         /*
-         * The kernel's vdso32.lds.S attempts to export
-         *     __kernel_sigtramp_rt32
-         *     __kernel_restart_syscall32
-         * except that those symbols don't exist.  The actual symbols are
-         *     __kernel_sigtramp_rt
-         *     __kernel_restart_syscall
-         * which means that nothing is exported at all.
+         * The kernel's vdso32.lds.S also lists __kernel_sigtramp_rt32
+         * and __kernel_restart_syscall32, but those symbols don't exist.
+         * The actual symbols are __kernel_sigtramp_rt and
+         * __kernel_restart_syscall, so neither is exported.
          * QEMU handles syscall restart internally, so we don't
          * need to implement __kernel_restart_syscall at all.
          */
-        LINUX_5.18 {
+        LINUX_6.11 {
+        global:
+                __vdso_gettimeofday;
+                __vdso_clock_gettime;
+                __vdso_clock_gettime64;
         local: *;
         };
 }

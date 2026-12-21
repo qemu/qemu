@@ -51,17 +51,25 @@ tests += {
   multiarch/'test-xpage-chain.c': {'cflags': ['-lpthread']},
   multiarch/'testthread.c': {'cflags': ['-lpthread']},
   multiarch/'threadcount.c': {'cflags': ['-lpthread']},
+  multiarch/'linux/linux-msgrcv.c': {},
   multiarch/'vma-pthread.c': {'cflags': ['-lpthread']},
 }
 
 # Linux tests
 tests += {
+  multiarch/'linux/linux-ifconf.c': {},
   multiarch/'linux/linux-madvise.c': {},
+  multiarch/'linux/linux-msgsnd-range.c': {},
   multiarch/'linux/linux-null-buffer.c': {},
+  multiarch/'linux/linux-pidfd-siginfo.c': {},
   multiarch/'linux/linux-shmat-maps.c': {},
   multiarch/'linux/linux-shmat-null.c': {},
   multiarch/'linux/linux-sigrtminmax.c': {},
+  multiarch/'linux/linux-sockopt-filter.c': {},
+  multiarch/'linux/linux-sysv-stat-any.c': {},
   multiarch/'linux/linux-test.c': {},
+  multiarch/'linux/proc-openat.c': {},
+  multiarch/'linux/proc-openat2.c': {},
   multiarch/'linux/test-vma.c': {},
 }
 

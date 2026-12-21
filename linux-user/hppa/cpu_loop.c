@@ -194,7 +194,7 @@ void init_main_thread(CPUState *cs, struct image_info *info)
     env->gr[23] = 0;
     env->gr[24] = info->argv;
     env->gr[25] = info->argc;
-    /* The top-of-stack contains a linkage buffer.  */
-    env->gr[30] = info->start_stack + 64;
+    /* As the kernel's start_thread: no linkage area above the tables.  */
+    env->gr[30] = info->start_stack;
     env->gr[31] = info->entry;
 }

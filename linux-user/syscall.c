@@ -2440,16 +2440,24 @@ static abi_long do_setsockopt(int sockfd, int level, int optname,
                 if (!lock_user_struct(VERIFY_READ, tfprog, optval_addr, 0)) {
                     return -TARGET_EFAULT;
                 }
-                if (!lock_user_struct(VERIFY_READ, tfilter,
-                                      tswapal(tfprog->filter), 0)) {
+
+                fprog.len = tswap16(tfprog->len);
+                /* Like the kernel's bpf_check_basics_ok() */
+                if (!tfprog->filter || fprog.len == 0 ||
+                    fprog.len > BPF_MAXINSNS) {
+                    unlock_user_struct(tfprog, optval_addr, 1);
+                    return -TARGET_EINVAL;
+                }
+                tfilter = lock_user(VERIFY_READ, tswapal(tfprog->filter),
+                                    fprog.len * sizeof(*tfilter), 1);
+                if (!tfilter) {
                     unlock_user_struct(tfprog, optval_addr, 1);
                     return -TARGET_EFAULT;
                 }
 
-                fprog.len = tswap16(tfprog->len);
                 filter = g_try_new(struct sock_filter, fprog.len);
                 if (filter == NULL) {
-                    unlock_user_struct(tfilter, tfprog->filter, 1);
+                    unlock_user(tfilter, tswapal(tfprog->filter), 0);
                     unlock_user_struct(tfprog, optval_addr, 1);
                     return -TARGET_ENOMEM;
                 }
@@ -2465,7 +2473,7 @@ static abi_long do_setsockopt(int sockfd, int level, int optname,
                                 SO_ATTACH_FILTER, &fprog, sizeof(fprog)));
                 g_free(filter);
 
-                unlock_user_struct(tfilter, tfprog->filter, 1);
+                unlock_user(tfilter, tswapal(tfprog->filter), 0);
                 unlock_user_struct(tfprog, optval_addr, 1);
                 return ret;
         }
@@ -2663,10 +2671,6 @@ get_timeout:
                                        &tv, &tvlen));
             if (ret < 0) {
                 return ret;
-            }
-            /* special case: destination address is NULL, return 0 */
-            if (optval_addr) {
-                len = 0;
             }
             if (len == sizeof(struct target__kernel_sock_timeval)) {
                 if (copy_to_user_timeval64(optval_addr, &tv)) {
@@ -4109,6 +4113,7 @@ static inline abi_long do_semctl(int semid, int semnum, int cmd,
 	case IPC_STAT:
 	case IPC_SET:
 	case SEM_STAT:
+       case SEM_STAT_ANY:
             err = target_to_host_semid_ds(&dsarg, target_su.buf);
             if (err)
                 return err;
@@ -4229,7 +4234,12 @@ static inline abi_long do_semtimedop(int semid,
 }
 #endif
 
-#define target_time64_t         abi_ullong
+/*
+ * On a 32-bit target the kernel's msqid64_ds stores each timestamp as
+ * a pair of unsigned longs, so it is aligned like abi_ulong, not like
+ * abi_ullong.
+ */
+typedef uint64_t target_time64_t __attribute__((aligned(ABI_LONG_ALIGNMENT)));
 #define target_swap_time64(x)   tswap64(x)
 
 struct target_msqid_ds
@@ -4330,6 +4340,7 @@ static inline abi_long do_msgctl(int msgid, int cmd, abi_long ptr)
     case IPC_STAT:
     case IPC_SET:
     case MSG_STAT:
+    case MSG_STAT_ANY:
         if (target_to_host_msqid_ds(&dsarg,ptr))
             return -TARGET_EFAULT;
         ret = get_errno(msgctl(msgid, cmd, &dsarg));
@@ -4366,11 +4377,13 @@ static inline abi_long do_msgsnd(int msqid, abi_long msgp,
         return -TARGET_EINVAL;
     }
 
-    if (!lock_user_struct(VERIFY_READ, target_mb, msgp, 0))
+    target_mb = lock_user(VERIFY_READ, msgp, sizeof(abi_long) + msgsz, 1);
+    if (!target_mb) {
         return -TARGET_EFAULT;
+    }
     host_mb = g_try_malloc(msgsz + sizeof(long));
     if (!host_mb) {
-        unlock_user_struct(target_mb, msgp, 0);
+        unlock_user(target_mb, msgp, 0);
         return -TARGET_ENOMEM;
     }
     host_mb->mtype = (abi_long) tswapal(target_mb->mtype);
@@ -4391,7 +4404,7 @@ static inline abi_long do_msgsnd(int msqid, abi_long msgp,
     }
 #endif
     g_free(host_mb);
-    unlock_user_struct(target_mb, msgp, 0);
+    unlock_user(target_mb, msgp, 0);
 
     return ret;
 }
@@ -4453,7 +4466,9 @@ static inline abi_long do_msgrcv(int msqid, abi_long msgp,
         unlock_user(target_mtext, target_mtext_addr, ret);
     }
 
-    target_mb->mtype = tswapal(host_mb->mtype);
+    if (!is_error(ret)) {
+        target_mb->mtype = tswapal(host_mb->mtype);
+    }
 
 end:
     if (target_mb)
@@ -4563,6 +4578,7 @@ static inline abi_long do_shmctl(int shmid, int cmd, abi_long buf)
     case IPC_STAT:
     case IPC_SET:
     case SHM_STAT:
+    case SHM_STAT_ANY:
         if (target_to_host_shmid_ds(&dsarg, buf))
             return -TARGET_EFAULT;
         ret = get_errno(shmctl(shmid, cmd, &dsarg));
@@ -4903,6 +4919,10 @@ static abi_long do_ioctl_ifconf(const IOCTLEntry *ie, uint8_t *buf_temp,
         if (target_ifc_buf != 0) {
             /* copy ifreq[] to target user */
             argptr = lock_user(VERIFY_WRITE, target_ifc_buf, target_ifc_len, 0);
+            if (!argptr && nb_ifreq > 0) {
+                ret = -TARGET_EFAULT;
+                nb_ifreq = 0;
+            }
             for (i = 0; i < nb_ifreq ; i++) {
                 thunk_convert(argptr + i * target_ifreq_size,
                               host_ifc_buf + i * sizeof(struct ifreq),
@@ -6237,7 +6257,7 @@ static abi_long write_ldt(CPUX86State *env,
     struct target_modify_ldt_ldt_s ldt_info;
     struct target_modify_ldt_ldt_s *target_ldt_info;
     int seg_32bit, contents, read_exec_only, limit_in_pages;
-    int seg_not_present, useable, lm;
+    int seg_not_present, useable;
     uint32_t *lp, entry_1, entry_2;
 
     if (bytecount != sizeof(ldt_info))
@@ -6245,7 +6265,7 @@ static abi_long write_ldt(CPUX86State *env,
     if (!lock_user_struct(VERIFY_READ, target_ldt_info, ptr, 1))
         return -TARGET_EFAULT;
     ldt_info.entry_number = tswap32(target_ldt_info->entry_number);
-    ldt_info.base_addr = tswapal(target_ldt_info->base_addr);
+    ldt_info.base_addr = tswap32(target_ldt_info->base_addr);
     ldt_info.limit = tswap32(target_ldt_info->limit);
     ldt_info.flags = tswap32(target_ldt_info->flags);
     unlock_user_struct(target_ldt_info, ptr, 0);
@@ -6258,11 +6278,6 @@ static abi_long write_ldt(CPUX86State *env,
     limit_in_pages = (ldt_info.flags >> 4) & 1;
     seg_not_present = (ldt_info.flags >> 5) & 1;
     useable = (ldt_info.flags >> 6) & 1;
-#ifdef TARGET_ABI32
-    lm = 0;
-#else
-    lm = (ldt_info.flags >> 7) & 1;
-#endif
     if (contents == 3) {
         if (oldmode)
             return -TARGET_EINVAL;
@@ -6309,7 +6324,6 @@ static abi_long write_ldt(CPUX86State *env,
         ((seg_not_present ^ 1) << 15) |
         (seg_32bit << 22) |
         (limit_in_pages << 23) |
-        (lm << 21) |
         0x7000;
     if (!oldmode)
         entry_2 |= (useable << 20);
@@ -8836,12 +8850,132 @@ static int open_net_route(CPUArchState *cpu_env, int fd)
 }
 #endif
 
-static int maybe_do_fake_open(CPUArchState *cpu_env, int dirfd,
-                              const char *fname, int flags, mode_t mode,
-                              int openat2_resolve, bool safe)
+static char *proc_entry_path(int dirfd, const char *name)
+{
+    g_autofree char *base = NULL;
+    g_autofree char *absolute = NULL;
+    g_autofree char *parent = NULL;
+    g_autofree char *resolved = NULL;
+    g_autofree char *entry = NULL;
+    char fd_path[64];
+
+    if (!name[0]) {
+        snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%d", dirfd);
+        return g_file_read_link(fd_path, NULL);
+    }
+    if (name[0] == '/') {
+        absolute = g_strdup(name);
+    } else {
+        if (dirfd == AT_FDCWD) {
+            base = getcwd(NULL, 0);
+        } else {
+            snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%d", dirfd);
+            base = g_file_read_link(fd_path, NULL);
+        }
+        if (!base) {
+            return NULL;
+        }
+        absolute = g_build_filename(base, name, NULL);
+    }
+    parent = g_path_get_dirname(absolute);
+    resolved = realpath(parent, NULL);
+    if (!resolved) {
+        return NULL;
+    }
+    entry = g_path_get_basename(absolute);
+    return g_build_filename(resolved, entry, NULL);
+}
+
+static int fake_open_contents(CPUArchState *cpu_env,
+                              int (*fill)(CPUArchState *, int),
+                              int status_flags, bool safe)
+{
+    g_autofree char *filename = NULL;
+    const char *tmpdir = g_get_tmp_dir();
+    const char *reader_path;
+    char fd_path[64];
+    bool named = status_flags & O_NOFOLLOW;
+    int fd, reader = -1, result = -1, saved_errno;
+
+retry:
+    if (named) {
+        g_free(filename);
+        filename = g_build_filename(tmpdir, "qemu-open.XXXXXX", NULL);
+        fd = g_mkstemp_full(filename, O_RDWR | O_CLOEXEC, 0600);
+        if (fd < 0 && strcmp(tmpdir, P_tmpdir) &&
+            errno != EMFILE && errno != ENFILE &&
+            errno != ENOMEM && errno != EINTR) {
+            tmpdir = P_tmpdir;
+            goto retry;
+        }
+    } else {
+        fd = memfd_create("qemu-open", MFD_CLOEXEC);
+    }
+    if (fd < 0) {
+        if (!named && (errno == ENOSYS || errno == EPERM)) {
+            named = true;
+            goto retry;
+        }
+        return -1;
+    }
+    if (fill(cpu_env, fd)) {
+        goto out;
+    }
+    if (named) {
+        int closed = close(fd);
+
+        fd = -1;
+        if (closed < 0) {
+            goto out;
+        }
+        reader_path = filename;
+    } else {
+        snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%d", fd);
+        reader_path = fd_path;
+    }
+    reader = safe ? safe_openat(AT_FDCWD, reader_path, status_flags, 0) :
+                    openat(AT_FDCWD, reader_path, status_flags, 0);
+    if (reader < 0) {
+        if (!named && errno == EMFILE) {
+            close(fd);
+            named = true;
+            goto retry;
+        }
+        goto out;
+    }
+    result = named ? reader : dup3(reader, fd, status_flags & O_CLOEXEC);
+    if (result >= 0) {
+        if (named) {
+            reader = -1;
+        } else {
+            fd = -1;
+        }
+    }
+out:
+    saved_errno = errno;
+    if (reader >= 0) {
+        close(reader);
+    }
+    if (fd >= 0) {
+        close(fd);
+    }
+    if (named) {
+        unlink(filename);
+    }
+    errno = saved_errno;
+    return result;
+}
+
+static int maybe_do_fake_open(CPUArchState *cpu_env, int opened_fd, int dirfd,
+                              const char *fname,
+                              const struct open_how_ver0 *how,
+                              bool safe)
 {
     g_autofree char *proc_name = NULL;
+    char fd_path[64];
     const char *pathname;
+    int flags = how->flags;
+    int original_errno = errno;
     struct fake_open {
         const char *filename;
         int (*fill)(CPUArchState *cpu_env, int fd);
@@ -8866,26 +9000,70 @@ static int maybe_do_fake_open(CPUArchState *cpu_env, int dirfd,
         { NULL, NULL, NULL }
     };
 
-    /* if this is a file from /proc/ filesystem, expand full name */
-    proc_name = realpath(fname, NULL);
-    if (proc_name && strncmp(proc_name, "/proc/", 6) == 0) {
-        pathname = proc_name;
-    } else {
-        pathname = fname;
+    if (opened_fd >= 0 &&
+        ((flags & (O_PATH | O_NOFOLLOW)) == (O_PATH | O_NOFOLLOW))) {
+        return opened_fd;
+    }
+    if (opened_fd < 0 && original_errno != ENOENT) {
+        return opened_fd;
     }
 
-    if (is_proc_myself(pathname, "exe")) {
-        /* Honor openat2 resolve flags */
-        if ((openat2_resolve & RESOLVE_NO_MAGICLINKS) ||
-            (openat2_resolve & RESOLVE_NO_SYMLINKS)) {
-            errno = ELOOP;
-            return -1;
+    if (opened_fd >= 0 && !(flags & O_NOFOLLOW) &&
+        !(how->resolve & (RESOLVE_IN_ROOT | RESOLVE_BENEATH |
+                           RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS))) {
+        struct stat opened, executable;
+
+        if (fstat(opened_fd, &opened) == 0 &&
+            stat("/proc/self/exe", &executable) == 0 &&
+            opened.st_dev == executable.st_dev &&
+            opened.st_ino == executable.st_ino) {
+            g_autofree char *entry = proc_entry_path(dirfd, fname);
+
+            if (entry && is_proc_myself(entry, "exe")) {
+                close(opened_fd);
+                if (how->resolve) {
+                    return safe_openat2(AT_FDCWD, real_exec_path,
+                                        how, sizeof(*how));
+                }
+                return safe ? safe_openat(AT_FDCWD, real_exec_path,
+                                          flags, how->mode) :
+                       openat(AT_FDCWD, real_exec_path, flags, how->mode);
+            }
         }
-        if (safe) {
-            return safe_openat(dirfd, real_exec_path, flags, mode);
-        } else {
-            return openat(dirfd, real_exec_path, flags, mode);
+    }
+
+    if (opened_fd < 0) {
+        g_autofree char *parent = g_path_get_dirname(fname);
+        g_autofree char *entry = g_path_get_basename(fname);
+        g_autofree char *directory = NULL;
+        struct open_how_ver0 parent_how = {
+            .flags = O_PATH | O_DIRECTORY | O_CLOEXEC,
+            .resolve = how->resolve,
+        };
+        int fd;
+
+        fd = how->resolve ?
+             safe_openat2(dirfd, parent, &parent_how, sizeof(parent_how)) :
+             safe ? safe_openat(dirfd, parent, parent_how.flags, 0) :
+                    openat(dirfd, parent, parent_how.flags, 0);
+        if (fd >= 0) {
+            snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%d", fd);
+            directory = g_file_read_link(fd_path, NULL);
+            close(fd);
+            if (directory) {
+                proc_name = g_build_filename(directory, entry, NULL);
+            }
         }
+    } else {
+        snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%d", opened_fd);
+        proc_name = g_file_read_link(fd_path, NULL);
+    }
+    pathname = proc_name;
+
+    if ((opened_fd >= 0 && (flags & O_PATH)) ||
+        !pathname || strncmp(pathname, "/proc/", 6)) {
+        errno = original_errno;
+        return opened_fd;
     }
 
     for (fake_open = fakes; fake_open->filename; fake_open++) {
@@ -8895,60 +9073,52 @@ static int maybe_do_fake_open(CPUArchState *cpu_env, int dirfd,
     }
 
     if (fake_open->filename) {
-        const char *tmpdir;
-        char filename[PATH_MAX];
-        int fd, r;
+        int saved_errno, status_flags;
 
-        fd = memfd_create("qemu-open", 0);
-        if (fd < 0) {
-            if (errno != ENOSYS) {
-                return fd;
+        status_flags = flags & ~(O_CREAT | O_EXCL | O_TRUNC);
+        if (opened_fd >= 0) {
+            status_flags = fcntl(opened_fd, F_GETFL);
+            saved_errno = errno;
+            close(opened_fd);
+            if (status_flags < 0) {
+                errno = saved_errno;
+                return -1;
             }
-            /* create temporary file to map stat to */
-            tmpdir = getenv("TMPDIR");
-            if (!tmpdir)
-                tmpdir = "/tmp";
-            snprintf(filename, sizeof(filename), "%s/qemu-open.XXXXXX", tmpdir);
-            fd = mkstemp(filename);
-            if (fd < 0) {
-                return fd;
-            }
-            unlink(filename);
+        } else if (flags & O_DIRECTORY) {
+            errno = ENOTDIR;
+            return -1;
+        } else if ((flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
+            errno = EEXIST;
+            return -1;
         }
 
-        if ((r = fake_open->fill(cpu_env, fd))) {
-            int e = errno;
-            close(fd);
-            errno = e;
-            return r;
-        }
-        lseek(fd, 0, SEEK_SET);
-
-        return fd;
+        status_flags |= flags & O_CLOEXEC;
+        return fake_open_contents(cpu_env, fake_open->fill, status_flags, safe);
     }
 
-    return -2;
+    errno = original_errno;
+    return opened_fd;
 }
 
 int do_guest_openat(CPUArchState *cpu_env, int dirfd, const char *pathname,
                     int flags, mode_t mode, bool safe)
 {
-    int fd = maybe_do_fake_open(cpu_env, dirfd, pathname, flags, mode, 0, safe);
-    if (fd > -2) {
-        return fd;
-    }
+    struct open_how_ver0 how = { .flags = flags, .mode = mode };
+    const char *host_name = path(pathname);
+    int fd;
 
     if (safe) {
-        return safe_openat(dirfd, path(pathname), flags, mode);
+        fd = safe_openat(dirfd, host_name, flags, mode);
     } else {
-        return openat(dirfd, path(pathname), flags, mode);
+        fd = openat(dirfd, host_name, flags, mode);
     }
+    return maybe_do_fake_open(cpu_env, fd, dirfd, host_name, &how,
+                              safe);
 }
 
-
 static int do_openat2(CPUArchState *cpu_env, abi_long dirfd,
-                      abi_ptr guest_pathname, abi_ptr guest_open_how,
-                      abi_ulong guest_size)
+                     abi_ptr guest_pathname, abi_ptr guest_open_how,
+                     abi_ulong guest_size)
 {
     struct open_how_ver0 how = {0};
     char *pathname;
@@ -8978,23 +9148,19 @@ static int do_openat2(CPUArchState *cpu_env, abi_long dirfd,
     how.flags = target_to_host_bitmask(tswap64(how.flags), fcntl_flags_tbl);
     how.mode = tswap64(how.mode);
     how.resolve = tswap64(how.resolve);
-    int fd = maybe_do_fake_open(cpu_env, dirfd, pathname, how.flags, how.mode,
-                                how.resolve, true);
-    if (fd > -2) {
-        ret = get_errno(fd);
-    } else {
-        const char *host_pathname = pathname;
-        if (pathname[0] == '/' &&
-            !(how.resolve & (RESOLVE_IN_ROOT | RESOLVE_BENEATH))) {
-            /*
-             * RESOLVE_BENEATH rejects absolute paths; RESOLVE_IN_ROOT
-             * resolves them relative to dirfd.
-             */
-            host_pathname = path(pathname);
-        }
-        ret = get_errno(safe_openat2(dirfd, host_pathname, &how,
-                                     sizeof(struct open_how_ver0)));
+    const char *host_pathname = pathname;
+    if (pathname[0] == '/' &&
+        !(how.resolve & (RESOLVE_IN_ROOT | RESOLVE_BENEATH))) {
+        /*
+         * RESOLVE_BENEATH rejects absolute paths; RESOLVE_IN_ROOT
+         * resolves them relative to dirfd.
+         */
+        host_pathname = path(pathname);
     }
+    int fd = safe_openat2(dirfd, host_pathname, &how,
+                         sizeof(struct open_how_ver0));
+    ret = get_errno(maybe_do_fake_open(cpu_env, fd, dirfd, host_pathname, &how,
+                                      true));
 
     fd_trans_unregister(ret);
     unlock_user(pathname, guest_pathname, 0);
@@ -9028,6 +9194,19 @@ ssize_t do_guest_readlink(const char *pathname, char *buf, size_t bufsiz)
         ret = readlink(path(pathname), buf, bufsiz);
     }
 
+    return ret;
+}
+
+static ssize_t do_guest_readlinkat(int dirfd, const char *pathname,
+                                  char *buf, size_t bufsiz)
+{
+    const char *host_name = path(pathname);
+    g_autofree char *entry_path = proc_entry_path(dirfd, host_name);
+    ssize_t ret = readlinkat(dirfd, host_name, buf, bufsiz);
+
+    if (ret >= 0 && entry_path && is_proc_myself(entry_path, "exe")) {
+        return do_guest_readlink(entry_path, buf, bufsiz);
+    }
     return ret;
 }
 
@@ -11140,16 +11319,8 @@ static abi_long do_syscall1(CPUArchState *cpu_env, int num, abi_long arg1,
             } else if (!arg4) {
                 /* Short circuit this for the magic exe check. */
                 ret = -TARGET_EINVAL;
-            } else if (is_proc_myself((const char *)p, "exe")) {
-                /*
-                 * Don't worry about sign mismatch as earlier mapping
-                 * logic would have thrown a bad address error.
-                 */
-                ret = MIN(strlen(real_exec_path), arg4);
-                /* We cannot NUL terminate the string. */
-                memcpy(p2, real_exec_path, ret);
             } else {
-                ret = get_errno(readlinkat(arg1, path(p), p2, arg4));
+                ret = get_errno(do_guest_readlinkat(arg1, p, p2, arg4));
             }
             unlock_user(p2, arg3, ret);
             unlock_user(p, arg2, 0);
