@@ -77,7 +77,7 @@ have_user = have_linux_user or have_bsd_user
 # Programs #
 ############
 
-sh = find_program('sh')
+sh = find_program('sh', required: have_user)
 python = import('python').find_installation()
 
 cc = meson.get_compiler('c')
