@@ -14,8 +14,8 @@ The documentation for QEMU command line options and Human Monitor Protocol
 (HMP) commands is written in files with the ``.hx`` suffix. These
 are processed in two ways:
 
- * ``scripts/hxtool`` creates C header files from them, which are included
-   in QEMU to do things like handle the ``--help`` option output
+ * ``scripts/hx-to-header.py`` creates C header files from them, which are
+   included in QEMU to do things like handle the ``--help`` option output
  * a Sphinx extension in ``docs/sphinx/hxtool.py`` generates rST output
    to be included in the HTML or manpage documentation
 
