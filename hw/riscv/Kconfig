@@ -155,6 +155,8 @@ config TENSTORRENT
     select DESIGNWARE_I2C
     select DS1338
     select TMP105
+    select CPU_CLUSTER
+    select UNIMP
 
 config XIANGSHAN_KUNMINGHU
     bool
@@ -187,6 +189,8 @@ config K230
     select K230_WDT
     select K230_GSDMA
     select K230_DECOMP_GZIP
+    select DWC_SSI
+    select SSI_M25P80
 
 config SOPHGO_CV1800B
     bool
