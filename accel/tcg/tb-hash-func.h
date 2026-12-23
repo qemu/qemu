@@ -13,8 +13,9 @@ static inline
 uint32_t tb_hash_func_xxhash(uint64_t phys_pc, uint64_t pc,
                              uint64_t flags, uint64_t flags2, uint32_t cflags)
 {
-    /* Fold the upper flag bits into the cflags slot. */
-    return qemu_xxhash8(phys_pc, pc, flags2, flags, cflags ^ (flags >> 32));
+    /* Hash the upper flag bits separately, so they do not alias cflags. */
+    return qemu_xxhash8(phys_pc, pc, flags2, flags, cflags)
+           ^ qemu_xxhash2(flags >> 32);
 }
 
 #endif
