@@ -2871,13 +2871,37 @@ static void sev_common_set_debug_swap(Object *obj, bool value, Error **errp)
     sev_set_feature(SEV_COMMON(obj), SVM_SEV_FEAT_DEBUG_SWAP, value);
 }
 
+static uint32_t sev_common_usable_phys_bits(X86ConfidentialGuest *cg,
+                                            CPUState *cs)
+{
+    SevCommonState *sev_common = SEV_COMMON(cg);
+    uint32_t bits = X86_CPU(cs)->phys_bits;
+
+    /*
+     * The guest physical address width is reduced by reduced-phys-bits
+     * (CPUID 0x8000001F EBX[11:6]), and the C-bit (EBX[5:0]) is an
+     * encryption attribute rather than an address bit, so usable GPAs must
+     * stay below it.
+     */
+    if (bits > sev_common->reduced_phys_bits) {
+        bits -= sev_common->reduced_phys_bits;
+    }
+    if (sev_common->cbitpos) {
+        bits = MIN(bits, sev_common->cbitpos);
+    }
+
+    return bits;
+}
+
 static void
 sev_common_class_init(ObjectClass *oc, const void *data)
 {
     ConfidentialGuestSupportClass *klass = CONFIDENTIAL_GUEST_SUPPORT_CLASS(oc);
+    X86ConfidentialGuestClass *x86_klass = X86_CONFIDENTIAL_GUEST_CLASS(oc);
     ResettableClass *rc = RESETTABLE_CLASS(oc);
 
     klass->kvm_init = sev_common_kvm_init;
+    x86_klass->usable_phys_bits = sev_common_usable_phys_bits;
     /*
      * the exit phase makes sure sev handles reset after all legacy resets
      * have taken place (in the hold phase) and IGVM has also properly
