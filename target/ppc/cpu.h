@@ -1434,7 +1434,7 @@ struct CPUArchState {
 #endif
 
     /* These resources are used only in TCG */
-    uint32_t hflags;
+    uint64_t hflags;
     target_ulong hflags_compat_nmsr; /* for migration compatibility */
 
     /* Power management */
