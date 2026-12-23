@@ -190,6 +190,7 @@ F: host/include/*/host/cpuinfo.h
 F: util/cpuinfo-*.c
 F: include/tcg/
 F: tests/decode/
+F: tests/bench/tb-hash-bench.c
 
 FPU emulation
 M: Aurelien Jarno <aurelien@aurel32.net>

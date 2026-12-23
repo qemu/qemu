@@ -17,6 +17,11 @@ executable('atomic64-bench',
            dependencies: [qemuutil],
            build_by_default: false)
 
+executable('tb-hash-bench',
+           sources: files('tb-hash-bench.c'),
+           dependencies: [qemuutil],
+           build_by_default: false)
+
 benchs = {}
 
 if have_block
