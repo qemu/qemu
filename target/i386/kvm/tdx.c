@@ -966,6 +966,17 @@ static int tdx_check_features(X86ConfidentialGuest *cg, CPUState *cs)
     return 0;
 }
 
+static uint32_t tdx_usable_phys_bits(X86ConfidentialGuest *cg, CPUState *cs)
+{
+    /*
+     * KVM configures the TD guest physical address width (GPAW) from
+     * CPUID 0x80000008 EAX[23:16], i.e. guest_phys_bits, and only accepts
+     * 48 or 52.  The topmost GPA bit (bit 47 or bit 51) is the shared bit,
+     * so only the bits below it can address private memory or MMIO.
+     */
+    return X86_CPU(cs)->guest_phys_bits == 52 ? 51 : 47;
+}
+
 static int tdx_validate_attributes(TdxGuest *tdx, Error **errp)
 {
     if ((tdx->attributes & ~tdx_caps->supported_attrs)) {
@@ -1626,6 +1637,7 @@ static void tdx_guest_class_init(ObjectClass *oc, const void *data)
     x86_klass->cpu_instance_init = tdx_cpu_instance_init;
     x86_klass->adjust_cpuid_features = tdx_adjust_cpuid_features;
     x86_klass->check_features = tdx_check_features;
+    x86_klass->usable_phys_bits = tdx_usable_phys_bits;
 
     /*
      * the exit phase makes sure sev handles reset after all legacy resets
