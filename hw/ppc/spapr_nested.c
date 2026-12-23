@@ -268,7 +268,7 @@ static void nested_load_state(PowerPCCPU *cpu, struct nested_ppc_state *load)
         env->spr[SPR_DAWRX0] = load->dawrx0;
         env->spr[SPR_CIABR] = load->ciabr;
         env->spr[SPR_PURR] = load->purr;
-        env->spr[SPR_SPURR] = load->purr;
+        env->spr[SPR_SPURR] = load->spurr;
         env->spr[SPR_IC] = load->ic;
         env->spr[SPR_VTB] = load->vtb;
         env->spr[SPR_HDAR] = load->hdar;
