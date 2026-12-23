@@ -36,6 +36,7 @@
 #include "hw/i386/microvm.h"
 #include "hw/i386/x86.h"
 #include "target/i386/cpu.h"
+#include "target/i386/confidential-guest.h"
 #include "hw/intc/i8259.h"
 #include "hw/timer/i8254.h"
 #include "hw/rtc/mc146818rtc.h"
@@ -230,9 +231,22 @@ static void microvm_devices_init(MicrovmMachineState *mms)
     if (x86_machine_is_acpi_enabled(x86ms) && mms->pcie == ON_OFF_AUTO_ON) {
         /* use topmost 25% of the address space available */
         X86CPU *cpu = X86_CPU(first_cpu);
+        X86ConfidentialGuest *cg = (X86ConfidentialGuest *)
+            object_dynamic_cast(OBJECT(MACHINE(mms)->cgs),
+                                TYPE_X86_CONFIDENTIAL_GUEST);
         uint32_t phys_bits = cpu->guest_phys_bits ?
                              cpu->guest_phys_bits : cpu->phys_bits;
-        hwaddr phys_size = (hwaddr)1 << phys_bits;
+        hwaddr phys_size;
+
+        if (cg) {
+            uint32_t cg_bits =
+                x86_confidential_guest_usable_phys_bits(cg, first_cpu);
+
+            if (cg_bits) {
+                phys_bits = MIN(phys_bits, cg_bits);
+            }
+        }
+        phys_size = (hwaddr)1 << phys_bits;
         if (phys_size > 0x1000000ll) {
             mms->gpex.mmio64.size = phys_size / 4;
             mms->gpex.mmio64.base = phys_size - mms->gpex.mmio64.size;
