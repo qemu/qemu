@@ -58,6 +58,7 @@ static void measure(hash_fn fn, double *lat, double *thr)
         measure(f, lat, thr); \
     }
 VARIANT(xxhash, tb_hash_func_xxhash)
+VARIANT(aes, tb_hash_func_aes)
 
 static const struct {
     const char *name;
@@ -65,6 +66,7 @@ static const struct {
     void (*measure)(double *lat, double *thr);
 } variants[] = {
     { "xxhash", tb_hash_func_xxhash, measure_xxhash },
+    { "aes", tb_hash_func_aes, measure_aes },
 };
 
 static int cmp_double(const void *a, const void *b)

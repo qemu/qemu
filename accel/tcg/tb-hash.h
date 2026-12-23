@@ -65,6 +65,9 @@ static inline
 uint32_t tb_hash_func(tb_page_addr_t phys_pc, vaddr pc,
                       uint64_t flags, uint64_t flags2, uint32_t cflags)
 {
+    if (HAVE_AES_ACCEL) {
+        return tb_hash_func_aes(phys_pc, pc, flags, flags2, cflags);
+    }
     return tb_hash_func_xxhash(phys_pc, pc, flags, flags2, cflags);
 }
 
