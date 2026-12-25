@@ -2527,6 +2527,43 @@ void tcg_gen_gvec_smin(unsigned vece, uint32_t dofs, uint32_t aofs,
                           tcg_env, bofs, oprsz, maxsz);
 }
 
+void tcg_gen_gvec_smins(unsigned vece, uint32_t dofs, uint32_t aofs,
+                        TCGv_i64 scalar, uint32_t oprsz, uint32_t maxsz)
+{
+    static const GVecGen2s op[4] = {
+        {
+            .fniv = tcg_gen_smin_vec,
+            .fno = gen_helper_gvec_smins8,
+            .opt_opc = vecop_list_smin,
+            .vece = MO_8,
+        },
+        {
+            .fniv = tcg_gen_smin_vec,
+            .fno = gen_helper_gvec_smins16,
+            .opt_opc = vecop_list_smin,
+            .vece = MO_16,
+        },
+        {
+            .fni4 = tcg_gen_smin_i32,
+            .fniv = tcg_gen_smin_vec,
+            .fno = gen_helper_gvec_smins32,
+            .opt_opc = vecop_list_smin,
+            .vece = MO_32,
+        },
+        {
+            .fni8 = tcg_gen_smin_i64,
+            .fniv = tcg_gen_smin_vec,
+            .fno = gen_helper_gvec_smins64,
+            .opt_opc = vecop_list_smin,
+            .prefer_i64 = true,
+            .vece = MO_64,
+        },
+    };
+
+    tcg_debug_assert(vece <= MO_64);
+    tcg_gen_gvec_2s(dofs, aofs, oprsz, maxsz, scalar, &op[vece]);
+}
+
 static const TCGOpcode vecop_list_umin[] = { INDEX_op_umin_vec, 0 };
 
 void tcg_gen_gvec_umin_var(unsigned vece, TCGv_ptr dbase, uint32_t dofs,
@@ -2564,6 +2601,43 @@ void tcg_gen_gvec_umin(unsigned vece, uint32_t dofs, uint32_t aofs,
 {
     tcg_gen_gvec_umin_var(vece, tcg_env, dofs, tcg_env, aofs,
                           tcg_env, bofs, oprsz, maxsz);
+}
+
+void tcg_gen_gvec_umins(unsigned vece, uint32_t dofs, uint32_t aofs,
+                        TCGv_i64 scalar, uint32_t oprsz, uint32_t maxsz)
+{
+    static const GVecGen2s op[4] = {
+        {
+            .fniv = tcg_gen_umin_vec,
+            .fno = gen_helper_gvec_umins8,
+            .opt_opc = vecop_list_umin,
+            .vece = MO_8,
+        },
+        {
+            .fniv = tcg_gen_umin_vec,
+            .fno = gen_helper_gvec_umins16,
+            .opt_opc = vecop_list_umin,
+            .vece = MO_16,
+        },
+        {
+            .fni4 = tcg_gen_umin_i32,
+            .fniv = tcg_gen_umin_vec,
+            .fno = gen_helper_gvec_umins32,
+            .opt_opc = vecop_list_umin,
+            .vece = MO_32,
+        },
+        {
+            .fni8 = tcg_gen_umin_i64,
+            .fniv = tcg_gen_umin_vec,
+            .fno = gen_helper_gvec_umins64,
+            .opt_opc = vecop_list_umin,
+            .prefer_i64 = true,
+            .vece = MO_64,
+        },
+    };
+
+    tcg_debug_assert(vece <= MO_64);
+    tcg_gen_gvec_2s(dofs, aofs, oprsz, maxsz, scalar, &op[vece]);
 }
 
 static const TCGOpcode vecop_list_smax[] = { INDEX_op_smax_vec, 0 };
