@@ -167,6 +167,9 @@ typedef struct PnvPHB4Class {
      *            0 => RW bit
      */
     uint64_t ro_mask[PNV_PHB4_NUM_REGS];
+
+    uint32_t version;
+    const MemoryRegionOps *reg_ops;
 } PnvPHB4Class;
 
 void pnv_phb4_pic_print_info(PnvPHB4 *phb, GString *buf);

@@ -175,26 +175,14 @@ static const MemoryRegionOps pnv_phb5_reg_ops = {
     .endianness = DEVICE_BIG_ENDIAN,
 };
 
-static void pnv_phb5_realize(DeviceState *dev, Error **errp)
-{
-    PnvPHB4 *phb = PNV_PHB4(dev);
-    char name[32];
-
-    pnv_phb4_realize(dev, errp);
-
-    /* Controller Registers */
-    snprintf(name, sizeof(name), "phb5-%d.%d-regs", phb->chip_id,
-             phb->phb_id);
-    memory_region_init_io(&phb->mr_regs, OBJECT(phb), &pnv_phb5_reg_ops, phb,
-                          name, 0x2000);
-}
-
 static void pnv_phb5_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     ResettableClass *rc = RESETTABLE_CLASS(klass);
+    PnvPHB4Class *phb4c = PNV_PHB4_CLASS(klass);
 
-    dc->realize         = pnv_phb5_realize;
+    phb4c->version      = 5;
+    phb4c->reg_ops      = &pnv_phb5_reg_ops;
     dc->user_creatable  = false;
 
     rc->phases.enter = pnv_phb5_reset;
