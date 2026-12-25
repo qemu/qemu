@@ -144,12 +144,14 @@ static int cd_read_sector(IDEState *s)
 {
     int et = s->elementary_transfer_size;
     int skip = s->io_buffer_index;
-    int nsec = DIV_ROUND_UP(skip + et, s->cd_sector_size);
+    int nsec;
 
     if (s->cd_sector_size != 2048 && s->cd_sector_size != 2352) {
         block_acct_invalid(blk_get_stats(s->blk), BLOCK_ACCT_READ);
         return -EINVAL;
     }
+
+    nsec = DIV_ROUND_UP(skip + et, s->cd_sector_size);
 
     /* a burst is bounded by the byte count limit, so it fits io_buffer */
     assert(nsec * s->cd_sector_size <= s->io_buffer_total_len);

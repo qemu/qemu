@@ -1363,11 +1363,18 @@ void ide_ioport_write(void *opaque, uint32_t addr, uint32_t val)
 
 static void ide_reset(IDEState *s, IDEResetKind kind)
 {
+    IDEBufferedRequest *req;
+
     trace_ide_reset(s);
 
     if (s->pio_aiocb) {
         blk_aio_cancel(s->pio_aiocb);
         s->pio_aiocb = NULL;
+    }
+
+    /* A completion arriving after the reset must not touch the new state */
+    QLIST_FOREACH(req, &s->buffered_requests, list) {
+        req->orphaned = true;
     }
 
     if (kind == IDE_RESET_HARDWARE || s->reset_reverts) {
