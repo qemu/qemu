@@ -1565,6 +1565,16 @@ DO_MINMAXS(gvec_umins16, uint16_t, MIN)
 DO_MINMAXS(gvec_umins32, uint32_t, MIN)
 DO_MINMAXS(gvec_umins64, uint64_t, MIN)
 
+DO_MINMAXS(gvec_smaxs8,  int8_t,   MAX)
+DO_MINMAXS(gvec_smaxs16, int16_t,  MAX)
+DO_MINMAXS(gvec_smaxs32, int32_t,  MAX)
+DO_MINMAXS(gvec_smaxs64, int64_t,  MAX)
+
+DO_MINMAXS(gvec_umaxs8,  uint8_t,  MAX)
+DO_MINMAXS(gvec_umaxs16, uint16_t, MAX)
+DO_MINMAXS(gvec_umaxs32, uint32_t, MAX)
+DO_MINMAXS(gvec_umaxs64, uint64_t, MAX)
+
 #undef DO_MINMAXS
 
 void HELPER(gvec_bitsel)(void *d, void *a, void *b, void *c, uint32_t desc)

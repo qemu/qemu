@@ -2679,6 +2679,43 @@ void tcg_gen_gvec_smax(unsigned vece, uint32_t dofs, uint32_t aofs,
                           tcg_env, bofs, oprsz, maxsz);
 }
 
+void tcg_gen_gvec_smaxs(unsigned vece, uint32_t dofs, uint32_t aofs,
+                        TCGv_i64 scalar, uint32_t oprsz, uint32_t maxsz)
+{
+    static const GVecGen2s op[4] = {
+        {
+            .fniv = tcg_gen_smax_vec,
+            .fno = gen_helper_gvec_smaxs8,
+            .opt_opc = vecop_list_smax,
+            .vece = MO_8,
+        },
+        {
+            .fniv = tcg_gen_smax_vec,
+            .fno = gen_helper_gvec_smaxs16,
+            .opt_opc = vecop_list_smax,
+            .vece = MO_16,
+        },
+        {
+            .fni4 = tcg_gen_smax_i32,
+            .fniv = tcg_gen_smax_vec,
+            .fno = gen_helper_gvec_smaxs32,
+            .opt_opc = vecop_list_smax,
+            .vece = MO_32,
+        },
+        {
+            .fni8 = tcg_gen_smax_i64,
+            .fniv = tcg_gen_smax_vec,
+            .fno = gen_helper_gvec_smaxs64,
+            .opt_opc = vecop_list_smax,
+            .prefer_i64 = true,
+            .vece = MO_64,
+        },
+    };
+
+    tcg_debug_assert(vece <= MO_64);
+    tcg_gen_gvec_2s(dofs, aofs, oprsz, maxsz, scalar, &op[vece]);
+}
+
 static const TCGOpcode vecop_list_umax[] = { INDEX_op_umax_vec, 0 };
 
 void tcg_gen_gvec_umax_var(unsigned vece, TCGv_ptr dbase, uint32_t dofs,
@@ -2716,6 +2753,43 @@ void tcg_gen_gvec_umax(unsigned vece, uint32_t dofs, uint32_t aofs,
 {
     tcg_gen_gvec_umax_var(vece, tcg_env, dofs, tcg_env, aofs,
                           tcg_env, bofs, oprsz, maxsz);
+}
+
+void tcg_gen_gvec_umaxs(unsigned vece, uint32_t dofs, uint32_t aofs,
+                        TCGv_i64 scalar, uint32_t oprsz, uint32_t maxsz)
+{
+    static const GVecGen2s op[4] = {
+        {
+            .fniv = tcg_gen_umax_vec,
+            .fno = gen_helper_gvec_umaxs8,
+            .opt_opc = vecop_list_umax,
+            .vece = MO_8,
+        },
+        {
+            .fniv = tcg_gen_umax_vec,
+            .fno = gen_helper_gvec_umaxs16,
+            .opt_opc = vecop_list_umax,
+            .vece = MO_16,
+        },
+        {
+            .fni4 = tcg_gen_umax_i32,
+            .fniv = tcg_gen_umax_vec,
+            .fno = gen_helper_gvec_umaxs32,
+            .opt_opc = vecop_list_umax,
+            .vece = MO_32,
+        },
+        {
+            .fni8 = tcg_gen_umax_i64,
+            .fniv = tcg_gen_umax_vec,
+            .fno = gen_helper_gvec_umaxs64,
+            .opt_opc = vecop_list_umax,
+            .prefer_i64 = true,
+            .vece = MO_64,
+        },
+    };
+
+    tcg_debug_assert(vece <= MO_64);
+    tcg_gen_gvec_2s(dofs, aofs, oprsz, maxsz, scalar, &op[vece]);
 }
 
 /* Perform a vector negation using normal negation and a mask.
