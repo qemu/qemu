@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-#
 # Simple functional tests for VNC functionality
 #
 # Copyright 2018, 2024 Red Hat, Inc.

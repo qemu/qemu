@@ -10700,7 +10700,7 @@ int x86_cpu_pending_interrupt(const CPUState *cs, int interrupt_request)
     return 0;
 }
 
-static bool x86_cpu_has_work(CPUState *cs)
+static bool x86_cpu_has_work(const CPUState *cs)
 {
     uint32_t pending_interrupts = qatomic_load_acquire(&cs->interrupt_request);
 

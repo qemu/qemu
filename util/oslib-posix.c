@@ -107,7 +107,12 @@ int qemu_get_thread_id(void)
     return _lwp_self();
 #elif defined(__OpenBSD__)
     return getthrid();
+#elif defined(__APPLE__)
+    uint64_t tid;
+    pthread_threadid_np(NULL, &tid);
+    return tid & INT_MAX;
 #else
+    warn_report_once("No qemu_get_thread_id() implementation on this platform");
     return getpid();
 #endif
 }

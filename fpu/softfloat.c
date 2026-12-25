@@ -612,7 +612,7 @@ static int32_t exp_scalbn(int32_t exp, int32_t scale)
     if (sadd32_overflow(exp, scale, &exp)) {
         exp = scale < 0 ? SCALBN_EXP_MIN : SCALBN_EXP_MAX;
     } else {
-        exp = MIN(MAX(exp, SCALBN_EXP_MIN), SCALBN_EXP_MAX);
+        exp = CLAMP(exp, SCALBN_EXP_MIN, SCALBN_EXP_MAX);
     }
     return exp;
 }

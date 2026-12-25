@@ -508,10 +508,8 @@ struct LoongArchCPUClass {
 #define MMU_USER_IDX     MMU_PLV_USER
 #define MMU_DA_IDX       4
 
-static inline CPUSysState *env_sys(CPULoongArchState *env)
-{
-    return &env->sys_states[env->vm_level];
-}
+/* A macro, so that the result is const when @env is */
+#define env_sys(env) (&(env)->sys_states[(env)->vm_level])
 
 static inline void set_sys(CPULoongArchState *env, int vm_level)
 {
@@ -525,16 +523,16 @@ static inline CPUTimerState *env_timer(CPULoongArchState *env)
     return &env->sys_states[0].timer_state;
 }
 
-static inline bool is_la64(CPULoongArchState *env)
+static inline bool is_la64(const CPULoongArchState *env)
 {
     return FIELD_EX32(env->cpucfg[1], CPUCFG1, ARCH) == CPUCFG1_ARCH_LA64;
 }
 
-static inline bool is_va32(CPULoongArchState *env)
+static inline bool is_va32(const CPULoongArchState *env)
 {
     /* VA32 if !LA64 or VA32L[1-3] */
     bool va32 = !is_la64(env);
-    CPUSysState *sys = env_sys(env);
+    const CPUSysState *sys = env_sys(env);
     uint64_t plv = FIELD_EX64(sys->CSR_CRMD, CSR_CRMD, PLV);
     if (plv >= 1 && (FIELD_EX64(sys->CSR_MISC, CSR_MISC, VA32) & (1 << plv))) {
         va32 = true;
