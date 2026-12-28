@@ -43,7 +43,7 @@ GEN_FALSE_TRANS(idle)
 #else
 
 typedef void (*GenCSRRead)(TCGv dest, TCGv_ptr env);
-typedef void (*GenCSRWrite)(TCGv dest, TCGv_ptr env, TCGv src);
+typedef void (*GenCSRWrite)(TCGv dest, TCGv_ptr env, TCGv src, TCGv_i32 csr);
 
 static bool check_plv(DisasContext *ctx)
 {
@@ -69,22 +69,77 @@ static bool set_csr_trans_func(unsigned int csr_num, GenCSRRead readfn,
     return true;
 }
 
+static void init_csr_wrmask(void)
+{
+    int i;
+    CSRInfo *csr;
+    uint64_t romask;
+
+    romask = R_CSR_MISC_RSV_MASK | R_CSR_MISC_RSV1_MASK;
+    clear_csr_wrmask(LOONGARCH_CSR_MISC, romask);
+
+    romask = R_CSR_ECFG_RSV_MASK;
+    clear_csr_wrmask(LOONGARCH_CSR_ECFG, romask);
+
+    /* 2048 TLB entries */
+    romask = MAKE_64BIT_MASK(12, 12) | BIT_ULL(30);
+    clear_csr_wrmask(LOONGARCH_CSR_TLBIDX, romask);
+
+    /* BIT P and W in pte entry is not handled here */
+    romask = MAKE_64BIT_MASK(9, 5) | MAKE_64BIT_MASK(48, 13);
+    clear_csr_wrmask(LOONGARCH_CSR_TLBELO0, romask);
+    clear_csr_wrmask(LOONGARCH_CSR_TLBELO1, romask);
+    clear_csr_wrmask(LOONGARCH_CSR_TLBRELO0, romask);
+    clear_csr_wrmask(LOONGARCH_CSR_TLBRELO1, romask);
+
+    romask = R_CSR_TLBRERA_RSV_MASK;
+    clear_csr_wrmask(LOONGARCH_CSR_TLBRERA, romask);
+
+    romask = R_CSR_TLBREHI_RSV_MASK;
+    clear_csr_wrmask(LOONGARCH_CSR_TLBREHI, romask);
+
+    romask = R_CSR_TLBRPRMD_RSV_MASK;
+    clear_csr_wrmask(LOONGARCH_CSR_TLBRPRMD, romask);
+
+    romask = MAKE_64BIT_MASK(10, 6);
+    for (i = 0; i < MAX_PERF_EVENTS; i++) {
+        clear_csr_wrmask(LOONGARCH_CSR_PERFCTRL(i), romask);
+    }
+
+    for (i = 0; i < LOONGARCH_CSR_MAX; i++) {
+        csr = get_csr(i);
+        if (!csr || (csr->flags & CSRFL_READONLY) || csr->writefn) {
+            continue;
+        }
+
+        if (csr->wrmask == MAKE_64BIT_MASK(0, 64)) {
+            continue;
+        }
+
+        if (csr_get_width(csr) == 32 && csr->wrmask == MAKE_64BIT_MASK(0, 32)) {
+            continue;
+        }
+
+        csr->writefn = (GenCSRFunc)gen_helper_csrwr;
+    }
+}
+
 #define SET_CSR_FUNC(NAME, read, write)                 \
         set_csr_trans_func(LOONGARCH_CSR_##NAME, read, write)
 
 void loongarch_csr_translate_init(void)
 {
-    SET_CSR_FUNC(STLBPS, NULL, gen_helper_csrwr_stlbps);
-    SET_CSR_FUNC(ESTAT, NULL, gen_helper_csrwr_estat);
-    SET_CSR_FUNC(ASID,  NULL, gen_helper_csrwr_asid);
+    SET_CSR_FUNC(STLBPS, NULL, gen_helper_csrwr);
+    SET_CSR_FUNC(ESTAT, NULL, gen_helper_csrwr);
+    SET_CSR_FUNC(ASID,  NULL, gen_helper_csrwr);
     SET_CSR_FUNC(PGD,   gen_helper_csrrd_pgd, NULL);
-    SET_CSR_FUNC(PWCL,  NULL, gen_helper_csrwr_pwcl);
-    SET_CSR_FUNC(PWCH,  NULL, gen_helper_csrwr_pwch);
-    SET_CSR_FUNC(CPUID, gen_helper_csrrd_cpuid, NULL);
-    SET_CSR_FUNC(TCFG,  NULL, gen_helper_csrwr_tcfg);
+    SET_CSR_FUNC(PWCL,  NULL, gen_helper_csrwr);
+    SET_CSR_FUNC(PWCH,  NULL, gen_helper_csrwr);
+    SET_CSR_FUNC(TCFG,  NULL, gen_helper_csrwr);
     SET_CSR_FUNC(TVAL,  gen_helper_csrrd_tval, NULL);
-    SET_CSR_FUNC(TICLR, NULL, gen_helper_csrwr_ticlr);
+    SET_CSR_FUNC(TICLR, NULL, gen_helper_csrwr);
     SET_CSR_FUNC(MSGIR, gen_helper_csrrd_msgir, NULL);
+    init_csr_wrmask();
 }
 #undef SET_CSR_FUNC
 
@@ -123,7 +178,11 @@ static bool trans_csrrd(DisasContext *ctx, arg_csrrd *a)
             readfn(dest, tcg_env);
         } else {
             offset = get_csr_offset(csr, 0);
-            tcg_gen_ld_tl(dest, tcg_env, offset);
+            if (csr_get_width(csr) == 32) {
+                tcg_gen_ld32s_tl(dest, tcg_env, offset);
+            } else {
+                tcg_gen_ld_tl(dest, tcg_env, offset);
+            }
         }
     }
     gen_set_gpr(a->rd, dest, EXT_NONE);
@@ -136,6 +195,8 @@ static bool trans_csrwr(DisasContext *ctx, arg_csrwr *a)
     const CSRInfo *csr;
     GenCSRWrite writefn;
     tcg_target_long offset;
+    bool rdonly;
+    TCGv_i32 csrid;
 
     if (check_plv(ctx)) {
         return false;
@@ -146,20 +207,30 @@ static bool trans_csrwr(DisasContext *ctx, arg_csrwr *a)
         gen_set_gpr(a->rd, tcg_constant_tl(0), EXT_NONE);
         return true;
     }
-    if (!check_csr_flags(ctx, csr, true)) {
-        /* CSR is readonly: trap. */
-        return false;
-    }
+
+    /*
+     * For a read-only CSR, the CSR itself must not be updated, but the
+     * destination GPR rd must still be loaded with the value of CSR
+     */
+    rdonly = !check_csr_flags(ctx, csr, true);
     src1 = gpr_src(ctx, a->rd, EXT_NONE);
     writefn = (GenCSRWrite)csr->writefn;
     if (writefn) {
         dest = gpr_dst(ctx, a->rd, EXT_NONE);
-        writefn(dest, tcg_env, src1);
+        csrid = tcg_constant_i32(a->csr);
+        writefn(dest, tcg_env, src1, csrid);
     } else {
         dest = tcg_temp_new();
         offset = get_csr_offset(csr, 0);
-        tcg_gen_ld_tl(dest, tcg_env, offset);
-        tcg_gen_st_tl(src1, tcg_env, offset);
+        if (csr_get_width(csr) == 32) {
+            tcg_gen_ld32s_tl(dest, tcg_env, offset);
+        } else {
+            tcg_gen_ld_tl(dest, tcg_env, offset);
+        }
+
+        if (!rdonly) {
+            tcg_gen_st_tl(src1, tcg_env, offset);
+        }
     }
     gen_set_gpr(a->rd, dest, EXT_NONE);
     return true;
@@ -171,6 +242,8 @@ static bool trans_csrxchg(DisasContext *ctx, arg_csrxchg *a)
     const CSRInfo *csr;
     GenCSRWrite writefn;
     tcg_target_long offset;
+    bool rdonly;
+    TCGv_i32 csrid;
 
     if (check_plv(ctx)) {
         return false;
@@ -182,14 +255,7 @@ static bool trans_csrxchg(DisasContext *ctx, arg_csrxchg *a)
         return true;
     }
 
-    if (!check_csr_flags(ctx, csr, true)) {
-        /* CSR is readonly: trap. */
-        return false;
-    }
-
-    /* So far only readonly csrs have readfn. */
-    assert(csr->readfn == NULL);
-
+    rdonly = !check_csr_flags(ctx, csr, true);
     src1 = gpr_src(ctx, a->rd, EXT_NONE);
     mask = gpr_src(ctx, a->rj, EXT_NONE);
     oldv = tcg_temp_new();
@@ -197,14 +263,26 @@ static bool trans_csrxchg(DisasContext *ctx, arg_csrxchg *a)
     temp = tcg_temp_new();
 
     offset = get_csr_offset(csr, 0);
-    tcg_gen_ld_tl(oldv, tcg_env, offset);
+    if (csr_get_width(csr) == 32) {
+        tcg_gen_ld_tl(oldv, tcg_env, offset);
+    } else {
+        tcg_gen_ld32s_tl(oldv, tcg_env, offset);
+    }
+    if (rdonly) {
+        /* So far only readonly csrs have readfn. */
+        assert(csr->readfn == NULL);
+        gen_set_gpr(a->rd, oldv, EXT_NONE);
+        return true;
+    }
+
     tcg_gen_and_tl(newv, src1, mask);
     tcg_gen_andc_tl(temp, oldv, mask);
     tcg_gen_or_tl(newv, newv, temp);
 
     writefn = (GenCSRWrite)csr->writefn;
     if (writefn) {
-        writefn(oldv, tcg_env, newv);
+        csrid = tcg_constant_i32(a->csr);
+        writefn(oldv, tcg_env, newv, csrid);
     } else {
         tcg_gen_st_tl(newv, tcg_env, offset);
     }
@@ -403,11 +481,8 @@ static bool trans_ertn(DisasContext *ctx, arg_ertn *a)
 
 static bool trans_dbcl(DisasContext *ctx, arg_dbcl *a)
 {
-    if (check_plv(ctx)) {
-        return false;
-    }
-    generate_exception(ctx, EXCCODE_DBP);
-    return true;
+    /* Not implemented */
+    return false;
 }
 
 static bool trans_idle(DisasContext *ctx, arg_idle *a)

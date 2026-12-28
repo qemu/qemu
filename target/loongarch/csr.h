@@ -20,10 +20,12 @@ enum {
     CSRFL_IO       = (1 << 2),
     CSRFL_UNUSED   = (1 << 3),
     CSRFL_BASIC    = (1 << 4),
+    CSRFL_WIDTH64  = (1 << 5),
 };
 
 typedef struct {
     const char *name;
+    uint64_t wrmask;
     int offset;
     int flags;
     GenCSRFunc readfn;
@@ -32,8 +34,15 @@ typedef struct {
 
 CSRInfo *get_csr(unsigned int csr_num);
 bool set_csr_flag(unsigned int csr_num, int flag);
+bool clear_csr_wrmask(unsigned int csr_num, uint64_t wrmask);
+bool set_csr_wrmask(unsigned int csr_num, uint64_t wrmask);
 static inline unsigned int get_csr_offset(const CSRInfo *csr, int vm_level)
 {
     return csr->offset + offsetof(CPULoongArchState, sys_states[vm_level]);
+}
+
+static inline int csr_get_width(const CSRInfo *csr)
+{
+    return (csr->flags & CSRFL_WIDTH64) ? 64 : 32;
 }
 #endif /* TARGET_LOONGARCH_CSR_H */

@@ -17,8 +17,9 @@
 #include "hw/core/irq.h"
 #include "cpu-csr.h"
 #include "cpu-mmu.h"
+#include "csr.h"
 
-target_ulong HELPER(csrwr_stlbps)(CPULoongArchState *env, target_ulong val)
+static target_ulong csrwr_stlbps(CPULoongArchState *env, target_ulong val)
 {
     CPUSysState *sys = env_sys(env);
     int64_t old_v = sys->CSR_STLBPS;
@@ -60,16 +61,6 @@ target_ulong HELPER(csrrd_pgd)(CPULoongArchState *env)
     return v;
 }
 
-target_ulong HELPER(csrrd_cpuid)(CPULoongArchState *env)
-{
-    LoongArchCPU *lac = env_archcpu(env);
-    CPUSysState *sys = env_sys(env);
-
-    sys->CSR_CPUID = CPU(lac)->cpu_index;
-
-    return sys->CSR_CPUID;
-}
-
 target_ulong HELPER(csrrd_tval)(CPULoongArchState *env)
 {
     return cpu_loongarch_get_timer_ticks(env_timer(env));
@@ -97,7 +88,7 @@ target_ulong HELPER(csrrd_msgir)(CPULoongArchState *env)
     return irq;
 }
 
-target_ulong HELPER(csrwr_estat)(CPULoongArchState *env, target_ulong val)
+static target_ulong csrwr_estat(CPULoongArchState *env, target_ulong val)
 {
     CPUSysState *sys = env_sys(env);
     int64_t old_v = sys->CSR_ESTAT;
@@ -118,7 +109,7 @@ target_ulong HELPER(csrwr_estat)(CPULoongArchState *env, target_ulong val)
     return old_v;
 }
 
-target_ulong HELPER(csrwr_asid)(CPULoongArchState *env, target_ulong val)
+static target_ulong csrwr_asid(CPULoongArchState *env, target_ulong val)
 {
     CPUSysState *sys = env_sys(env);
     int64_t old_v = sys->CSR_ASID;
@@ -131,7 +122,7 @@ target_ulong HELPER(csrwr_asid)(CPULoongArchState *env, target_ulong val)
     return old_v;
 }
 
-target_ulong HELPER(csrwr_tcfg)(CPULoongArchState *env, target_ulong val)
+static target_ulong csrwr_tcfg(CPULoongArchState *env, target_ulong val)
 {
     CPUTimerState *timer = env_timer(env);
     CPUSysState *sys = container_of(timer, CPUSysState, timer_state);
@@ -142,7 +133,7 @@ target_ulong HELPER(csrwr_tcfg)(CPULoongArchState *env, target_ulong val)
     return old_v;
 }
 
-target_ulong HELPER(csrwr_ticlr)(CPULoongArchState *env, target_ulong val)
+static target_ulong csrwr_ticlr(CPULoongArchState *env, target_ulong val)
 {
     CPUTimerState *timer = env_timer(env);
     int64_t old_v = 0;
@@ -155,7 +146,7 @@ target_ulong HELPER(csrwr_ticlr)(CPULoongArchState *env, target_ulong val)
     return old_v;
 }
 
-target_ulong HELPER(csrwr_pwcl)(CPULoongArchState *env, target_ulong val)
+static target_ulong csrwr_pwcl(CPULoongArchState *env, target_ulong val)
 {
     uint8_t shift, ptbase;
     CPUSysState *sys = env_sys(env);
@@ -180,7 +171,7 @@ target_ulong HELPER(csrwr_pwcl)(CPULoongArchState *env, target_ulong val)
     return old_v;
 }
 
-target_ulong HELPER(csrwr_pwch)(CPULoongArchState *env, target_ulong val)
+static target_ulong csrwr_pwch(CPULoongArchState *env, target_ulong val)
 {
     uint8_t has_ptw;
     CPUSysState *sys = env_sys(env);
@@ -195,3 +186,45 @@ target_ulong HELPER(csrwr_pwch)(CPULoongArchState *env, target_ulong val)
     sys->CSR_PWCH = val;
     return old_v;
  }
+
+target_ulong HELPER(csrwr)(CPULoongArchState *env, target_ulong val,
+                           uint32_t csr)
+{
+    const CSRInfo *csrinfo;
+    int64_t *pcsr, offset, old_v = 0;
+
+    switch (csr) {
+    case LOONGARCH_CSR_STLBPS:
+        return csrwr_stlbps(env, val);
+
+    case LOONGARCH_CSR_ESTAT:
+        return csrwr_estat(env, val);
+
+    case LOONGARCH_CSR_ASID:
+        return csrwr_asid(env, val);
+
+    case LOONGARCH_CSR_TCFG:
+        return csrwr_tcfg(env, val);
+
+    case LOONGARCH_CSR_TICLR:
+        return csrwr_ticlr(env, val);
+
+    case LOONGARCH_CSR_PWCL:
+        return csrwr_pwcl(env, val);
+
+    case LOONGARCH_CSR_PWCH:
+        return csrwr_pwch(env, val);
+
+    default:
+        csrinfo = get_csr(csr);
+        if (!csrinfo) {
+            return old_v;
+        }
+
+        offset = get_csr_offset(csrinfo, 0);
+        pcsr = (int64_t *)((void*)env + offset);
+        old_v = *pcsr;
+        *pcsr = val & csrinfo->wrmask;
+        return old_v;
+    }
+}

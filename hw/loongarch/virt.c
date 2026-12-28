@@ -277,6 +277,7 @@ static DeviceState *create_acpi_ged(DeviceState *pch_pic,
     MachineState *ms = MACHINE(lvms);
     MachineClass *mc = MACHINE_GET_CLASS(lvms);
     uint32_t event = ACPI_GED_PWR_DOWN_EVT;
+    bool acpi_pcihp;
 
     if (ms->ram_slots) {
         event |= ACPI_GED_MEM_HOTPLUG_EVT;
@@ -288,6 +289,8 @@ static DeviceState *create_acpi_ged(DeviceState *pch_pic,
 
     dev = qdev_new(TYPE_ACPI_GED);
     qdev_prop_set_uint32(dev, "ged-event", event);
+    object_property_set_link(OBJECT(dev), "bus", OBJECT(lvms->gpex.bus),
+                             &error_fatal);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
 
     /* ged event */
@@ -299,6 +302,12 @@ static DeviceState *create_acpi_ged(DeviceState *pch_pic,
 
     if (mc->has_hotpluggable_cpus) {
         sysbus_mmio_map(SYS_BUS_DEVICE(dev), 3, VIRT_GED_CPUHP_ADDR);
+    }
+
+    acpi_pcihp = object_property_get_bool(OBJECT(dev),
+                                          ACPI_PM_PROP_ACPI_PCIHP_BRIDGE, NULL);
+    if (acpi_pcihp) {
+        sysbus_mmio_map(SYS_BUS_DEVICE(dev), 4, VIRT_GED_PCIHP_ADDR);
     }
 
     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,

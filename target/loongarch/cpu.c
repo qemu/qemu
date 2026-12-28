@@ -139,6 +139,7 @@ static void loongarch_la464_init_csr(DeviceState *dev)
     CPULoongArchState *env = &cpu->env;
     CPUSysState *sys = env_sys(env);
     int i, num;
+    uint64_t romask;
 
     if (!initialized) {
         initialized = true;
@@ -148,11 +149,23 @@ static void loongarch_la464_init_csr(DeviceState *dev)
         }
         set_csr_flag(LOONGARCH_CSR_IMPCTL1, CSRFL_UNUSED);
         set_csr_flag(LOONGARCH_CSR_IMPCTL2, CSRFL_UNUSED);
-        set_csr_flag(LOONGARCH_CSR_CTAG, CSRFL_UNUSED);
 
         for (i = env->perf_event_num; i < MAX_PERF_EVENTS; i++) {
             set_csr_flag(LOONGARCH_CSR_PERFCTRL(i), CSRFL_UNUSED);
             set_csr_flag(LOONGARCH_CSR_PERFCNTR(i), CSRFL_UNUSED);
+        }
+
+        if (tcg_enabled()) {
+            if (FIELD_EX32(env->cpucfg[2], CPUCFG2, HPTW)) {
+                set_csr_wrmask(LOONGARCH_CSR_PWCH, R_CSR_PWCH_HPTW_EN_MASK);
+            } else {
+                /* Bit P and W is hardware bit with PTE entry */
+                romask = R_TLBENTRY_P_MASK | R_TLBENTRY_W_MASK;
+                clear_csr_wrmask(LOONGARCH_CSR_TLBELO0, romask);
+                clear_csr_wrmask(LOONGARCH_CSR_TLBELO1, romask);
+                clear_csr_wrmask(LOONGARCH_CSR_TLBRELO0, romask);
+                clear_csr_wrmask(LOONGARCH_CSR_TLBRELO1, romask);
+            }
         }
     }
 #endif
@@ -468,6 +481,10 @@ static void loongarch_la664_initfn(Object *obj)
 
     loongarch_la464_initfn(obj);
 
+    data = FIELD_DP32(cpu->env.cpucfg[0], CPUCFG0, PRID, 0);
+    cpu->env.cpucfg[0] = FIELD_DP32(data, CPUCFG0, SERID, PRID_SERIES_LA664);
+    memccpy(&cpu->env.cpu_id, CPU_MODEL_3A6000, 0, 8);
+
     cpu->env.cpucfg[2] = FIELD_DP32(cpu->env.cpucfg[2], CPUCFG2, HPTW, 1);
     cpu->ptw = ON_OFF_AUTO_AUTO;
     cpu->env.cpucfg[1] = FIELD_DP32(cpu->env.cpucfg[1], CPUCFG1, MSG_INT, 1);
@@ -769,7 +786,7 @@ static void loongarch_cpu_dump_csr(CPUState *cs, FILE *f)
     qemu_fprintf(f, "\n");
 
     /* Dump all generic CSR register */
-    for (i = 0; i < LOONGARCH_CSR_DBG; i++) {
+    for (i = 0; i < LOONGARCH_CSR_MAX; i++) {
         csr_info = get_csr(i);
         if (!csr_info || (csr_info->flags & CSRFL_UNUSED)) {
             if (i == (col + 3)) {

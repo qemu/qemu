@@ -226,15 +226,6 @@ FIELD(CPUCFG20, L3IU_WAYS, 0, 16)
 FIELD(CPUCFG20, L3IU_SETS, 16, 8)
 FIELD(CPUCFG20, L3IU_SIZE, 24, 7)
 
-/*CSR_CRMD */
-FIELD(CSR_CRMD, PLV, 0, 2)
-FIELD(CSR_CRMD, IE, 2, 1)
-FIELD(CSR_CRMD, DA, 3, 1)
-FIELD(CSR_CRMD, PG, 4, 1)
-FIELD(CSR_CRMD, DATF, 5, 2)
-FIELD(CSR_CRMD, DATM, 7, 2)
-FIELD(CSR_CRMD, WE, 9, 1)
-
 extern const char * const regnames[32];
 extern const char * const fregnames[32];
 
@@ -243,7 +234,6 @@ extern const char * const fregnames[32];
 #define IRQ_IPI     12
 #define INT_DMSI    14
 
-#define MAX_PERF_EVENTS        16
 #define LOONGARCH_STLB         2048 /* 2048 STLB */
 #define LOONGARCH_MTLB         64   /* 64 MTLB */
 #define LOONGARCH_TLB_MAX      (LOONGARCH_STLB + LOONGARCH_MTLB)
@@ -255,13 +245,6 @@ FIELD(TLB_MISC, E, 0, 1)
 FIELD(TLB_MISC, ASID, 1, 10)
 FIELD(TLB_MISC, VPPN, 13, 35)
 FIELD(TLB_MISC, PS, 48, 6)
-
-/*Msg interrupt registers */
-#define N_MSGIS                4
-FIELD(CSR_MSGIS, IS, 0, 63)
-FIELD(CSR_MSGIR, INTNUM, 0, 8)
-FIELD(CSR_MSGIR, ACTIVE, 31, 1)
-FIELD(CSR_MSGIE, PT, 0, 8)
 
 #define LSX_LEN    (128)
 #define LASX_LEN   (256)
@@ -327,6 +310,7 @@ typedef struct CPUTimerState {
 
 #define CPU_VENDOR_LOONGSON   "Loongson"
 #define CPU_MODEL_3A5000      "3A5000"
+#define CPU_MODEL_3A6000      "3A6000"
 #define CPU_MODEL_1C101       "1C101"
 typedef struct CPUSysState {
     /* LoongArch CSRs */
@@ -534,7 +518,7 @@ static inline bool is_va32(const CPULoongArchState *env)
     bool va32 = !is_la64(env);
     const CPUSysState *sys = env_sys(env);
     uint64_t plv = FIELD_EX64(sys->CSR_CRMD, CSR_CRMD, PLV);
-    if (plv >= 1 && (FIELD_EX64(sys->CSR_MISC, CSR_MISC, VA32) & (1 << plv))) {
+    if (plv >= 1 && FIELD_EX64(sys->CSR_MISC, CSR_MISC, VA32) & BIT(plv - 1)) {
         va32 = true;
     }
     return va32;
