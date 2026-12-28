@@ -1104,7 +1104,11 @@ static void log_element(struct guest_state_element *element,
     qemu_log_mask(LOG_GUEST_ERROR, "h_guest_%s_state id:0x%04x size:0x%04x",
                   gsr->flags & GUEST_STATE_REQUEST_SET ? "set" : "get",
                   be16_to_cpu(element->id), be16_to_cpu(element->size));
-    qemu_log_mask(LOG_GUEST_ERROR, "buf:0x%016"PRIx64" ...\n",
+    if (be16_to_cpu(element->size) < 8) {
+        qemu_log_mask(LOG_GUEST_ERROR, "\n");
+        return;
+    }
+    qemu_log_mask(LOG_GUEST_ERROR, " buf:0x%016"PRIx64" ...\n",
                   be64_to_cpu(*(uint64_t *)element->value));
 }
 
@@ -1117,7 +1121,9 @@ static bool guest_state_request_check(struct guest_state_request *gsr)
     uint16_t id, size;
 
     /* gsb->num_elements = 0 == 32 bits long */
-    assert(len >= 4);
+    if (len < (int64_t)sizeof(gsb->num_elements)) {
+        return false;
+    }
 
     num_elements = be32_to_cpu(gsb->num_elements);
     element = gsb->elements;
@@ -1126,6 +1132,9 @@ static bool guest_state_request_check(struct guest_state_request *gsr)
     /* Walk the buffer to validate the length */
     while (num_elements) {
 
+        if (len < (int64_t)offsetof(struct guest_state_element, value)) {
+            return false;
+        }
         id = be16_to_cpu(element->id);
         size = be16_to_cpu(element->size);
 
@@ -1133,7 +1142,8 @@ static bool guest_state_request_check(struct guest_state_request *gsr)
             log_element(element, gsr);
         }
         /* buffer size too small */
-        if (len < 0) {
+        if (len < (int64_t)(offsetof(struct guest_state_element, value) +
+                            size)) {
             return false;
         }
 
@@ -1546,7 +1556,9 @@ static target_ulong h_guest_getset_state(PowerPCCPU *cpu,
     SpaprMachineStateNestedGuest *guest = NULL;
 
     gsr.buf = buf;
-    assert(buflen <= GSB_MAX_BUF_SIZE);
+    if (buflen > GSB_MAX_BUF_SIZE) {
+        return H_P5;
+    }
     gsr.len = buflen;
     gsr.flags = 0;
 
