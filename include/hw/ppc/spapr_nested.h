@@ -400,6 +400,7 @@ struct guest_state_request {
     int64_t buf;
     int64_t len;
     uint16_t flags;
+    uint64_t hcall;
 };
 
 /*
