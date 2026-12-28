@@ -1538,7 +1538,7 @@ static target_ulong map_and_getset_state(PowerPCCPU *cpu,
         } else {
             rc = H_P4;
         }
-        goto out1;
+        return rc;
     }
 
     if (len != gsr->len) {
@@ -1567,7 +1567,7 @@ static target_ulong h_guest_getset_state(PowerPCCPU *cpu,
     SpaprMachineStateNestedGuest *guest = NULL;
 
     gsr.buf = buf;
-    if (buflen > GSB_MAX_BUF_SIZE) {
+    if (buflen == 0 || buflen > GSB_MAX_BUF_SIZE) {
         return H_P5;
     }
     gsr.len = buflen;
