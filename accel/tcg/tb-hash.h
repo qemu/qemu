@@ -23,7 +23,7 @@
 #include "exec/vaddr.h"
 #include "exec/target_page.h"
 #include "exec/translation-block.h"
-#include "qemu/xxhash.h"
+#include "tb-hash-func.h"
 #include "tb-jmp-cache.h"
 
 #ifdef CONFIG_SOFTMMU
@@ -63,9 +63,12 @@ static inline unsigned int tb_jmp_cache_hash_func(vaddr pc)
 
 static inline
 uint32_t tb_hash_func(tb_page_addr_t phys_pc, vaddr pc,
-                      uint32_t flags, uint64_t flags2, uint32_t cf_mask)
+                      uint64_t flags, uint64_t flags2, uint32_t cflags)
 {
-    return qemu_xxhash8(phys_pc, pc, flags2, flags, cf_mask);
+    if (HAVE_AES_ACCEL) {
+        return tb_hash_func_aes(phys_pc, pc, flags, flags2, cflags);
+    }
+    return tb_hash_func_xxhash(phys_pc, pc, flags, flags2, cflags);
 }
 
 #endif

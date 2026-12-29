@@ -81,9 +81,9 @@ static bool hreg_check_bhrb_enable(CPUPPCState *env)
 }
 #endif
 
-static uint32_t hreg_compute_pmu_hflags_value(CPUPPCState *env)
+static uint64_t hreg_compute_pmu_hflags_value(CPUPPCState *env)
 {
-    uint32_t hflags = 0;
+    uint64_t hflags = 0;
 #if defined(TARGET_PPC64)
     target_ulong mmcr0 = env->spr[SPR_POWER_MMCR0];
 
@@ -114,9 +114,9 @@ static uint32_t hreg_compute_pmu_hflags_value(CPUPPCState *env)
 }
 
 /* Mask of all PMU hflags */
-static uint32_t hreg_compute_pmu_hflags_mask(CPUPPCState *env)
+static uint64_t hreg_compute_pmu_hflags_mask(CPUPPCState *env)
 {
-    uint32_t hflags_mask = 0;
+    uint64_t hflags_mask = 0;
 #if defined(TARGET_PPC64)
     hflags_mask |= 1 << HFLAGS_PMCC0;
     hflags_mask |= 1 << HFLAGS_PMCC1;
@@ -128,11 +128,11 @@ static uint32_t hreg_compute_pmu_hflags_mask(CPUPPCState *env)
     return hflags_mask;
 }
 
-static uint32_t hreg_compute_hflags_value(CPUPPCState *env)
+static uint64_t hreg_compute_hflags_value(CPUPPCState *env)
 {
     target_ulong msr = env->msr;
     uint32_t ppc_flags = env->flags;
-    uint32_t hflags = 0;
+    uint64_t hflags = 0;
     uint32_t msr_mask;
 
     /* Some bits come straight across from MSR. */
@@ -264,13 +264,14 @@ void hreg_update_pmu_hflags(CPUPPCState *env)
 TCGTBCPUState ppc_get_tb_cpu_state(CPUState *cs)
 {
     CPUPPCState *env = cpu_env(cs);
-    uint32_t hflags_current = env->hflags;
+    uint64_t hflags_current = env->hflags;
 
 #ifdef CONFIG_DEBUG_TCG
-    uint32_t hflags_rebuilt = hreg_compute_hflags_value(env);
+    uint64_t hflags_rebuilt = hreg_compute_hflags_value(env);
     if (unlikely(hflags_current != hflags_rebuilt)) {
         cpu_abort(env_cpu(env),
-                  "TCG hflags mismatch (current:0x%08x rebuilt:0x%08x)\n",
+                  "TCG hflags mismatch "
+                  "(current:0x%016" PRIx64 " rebuilt:0x%016" PRIx64 ")\n",
                   hflags_current, hflags_rebuilt);
     }
 #endif

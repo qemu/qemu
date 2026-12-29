@@ -1543,6 +1543,40 @@ void HELPER(gvec_umax64)(void *d, void *a, void *b, uint32_t desc)
     clear_high(d, oprsz, desc);
 }
 
+#define DO_MINMAXS(NAME, TYPE, OP)                                         \
+void HELPER(NAME)(void *d, void *a, uint64_t b64, uint32_t desc)           \
+{                                                                          \
+    intptr_t oprsz = simd_oprsz(desc);                                     \
+    TYPE b = b64;                                                          \
+    for (intptr_t i = 0; i < oprsz; i += sizeof(TYPE)) {                   \
+        TYPE val = *(TYPE *)(a + i);                                       \
+        *(TYPE *)(d + i) = OP(val, b);                                     \
+    }                                                                      \
+    clear_high(d, oprsz, desc);                                            \
+}
+
+DO_MINMAXS(gvec_smins8,  int8_t,   MIN)
+DO_MINMAXS(gvec_smins16, int16_t,  MIN)
+DO_MINMAXS(gvec_smins32, int32_t,  MIN)
+DO_MINMAXS(gvec_smins64, int64_t,  MIN)
+
+DO_MINMAXS(gvec_umins8,  uint8_t,  MIN)
+DO_MINMAXS(gvec_umins16, uint16_t, MIN)
+DO_MINMAXS(gvec_umins32, uint32_t, MIN)
+DO_MINMAXS(gvec_umins64, uint64_t, MIN)
+
+DO_MINMAXS(gvec_smaxs8,  int8_t,   MAX)
+DO_MINMAXS(gvec_smaxs16, int16_t,  MAX)
+DO_MINMAXS(gvec_smaxs32, int32_t,  MAX)
+DO_MINMAXS(gvec_smaxs64, int64_t,  MAX)
+
+DO_MINMAXS(gvec_umaxs8,  uint8_t,  MAX)
+DO_MINMAXS(gvec_umaxs16, uint16_t, MAX)
+DO_MINMAXS(gvec_umaxs32, uint32_t, MAX)
+DO_MINMAXS(gvec_umaxs64, uint64_t, MAX)
+
+#undef DO_MINMAXS
+
 void HELPER(gvec_bitsel)(void *d, void *a, void *b, void *c, uint32_t desc)
 {
     intptr_t oprsz = simd_oprsz(desc);

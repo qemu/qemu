@@ -797,7 +797,13 @@ void tcg_region_init(size_t tb_size, int splitwx, unsigned max_threads)
     region_size = QEMU_ALIGN_DOWN(region_size, page_size);
 
     /* A region must have at least 2 pages; one code, one guard */
-    g_assert(region_size >= 2 * page_size);
+    if (region_size < 2 * page_size) {
+        error_report("tb-size %zu MiB is too small: "
+                     "%u vCPUs need at least %zu MiB",
+                     (size_t)(tb_size / MiB), max_threads,
+                     (size_t)DIV_ROUND_UP(region.n * 2 * page_size, MiB));
+        exit(1);
+    }
     region.stride = region_size;
 
     /* Reserve space for guard pages. */
