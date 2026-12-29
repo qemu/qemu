@@ -19,6 +19,7 @@
 #include "hw/block/block.h"
 #include "hw/block/swim.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "trace.h"
 
 
@@ -467,9 +468,9 @@ static const MemoryRegionOps swimctrl_ism_ops = {
     .endianness = DEVICE_BIG_ENDIAN,
 };
 
-static void sysbus_swim_reset(DeviceState *d)
+static void sysbus_swim_reset_hold(Object *obj, ResetType type)
 {
-    Swim *sys = SWIM(d);
+    Swim *sys = SWIM(obj);
     SWIMCtrl *ctrl = &sys->ctrl;
     int i;
 
@@ -553,9 +554,10 @@ static const VMStateDescription vmstate_sysbus_swim = {
 static void sysbus_swim_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
+    ResettableClass *rc = RESETTABLE_CLASS(oc);
 
     dc->realize = sysbus_swim_realize;
-    device_class_set_legacy_reset(dc, sysbus_swim_reset);
+    rc->phases.hold = sysbus_swim_reset_hold;
     dc->vmsd = &vmstate_sysbus_swim;
 }
 

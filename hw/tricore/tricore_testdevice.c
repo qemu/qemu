@@ -36,10 +36,6 @@ static uint64_t tricore_testdevice_read(void *opaque, hwaddr offset,
     return 0xdeadbeef;
 }
 
-static void tricore_testdevice_reset(DeviceState *dev)
-{
-}
-
 static const MemoryRegionOps tricore_testdevice_ops = {
     .read = tricore_testdevice_read,
     .write = tricore_testdevice_write,
@@ -58,19 +54,11 @@ static void tricore_testdevice_init(Object *obj)
                           "tricore_testdevice", 0x4);
 }
 
-static void tricore_testdevice_class_init(ObjectClass *klass, const void *data)
-{
-    DeviceClass *dc = DEVICE_CLASS(klass);
-
-    device_class_set_legacy_reset(dc, tricore_testdevice_reset);
-}
-
 static const TypeInfo tricore_testdevice_info = {
     .name          = TYPE_TRICORE_TESTDEVICE,
     .parent        = TYPE_SYS_BUS_DEVICE,
     .instance_size = sizeof(TriCoreTestDeviceState),
     .instance_init = tricore_testdevice_init,
-    .class_init    = tricore_testdevice_class_init,
 };
 
 static void tricore_testdevice_register_types(void)

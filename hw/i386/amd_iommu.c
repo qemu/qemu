@@ -2607,9 +2607,9 @@ static void amdvi_pci_realize(PCIDevice *pdev, Error **errp)
             AMDVI_PA_SIZE_52 | AMDVI_GVA_SIZE_48 | AMDVI_VA_SIZE_64);
 }
 
-static void amdvi_sysbus_reset(DeviceState *dev)
+static void amdvi_sysbus_reset_exit(Object *obj, ResetType type)
 {
-    AMDVIState *s = AMD_IOMMU_DEVICE(dev);
+    AMDVIState *s = AMD_IOMMU_DEVICE(obj);
 
     msi_reset(&s->pci->dev);
     amdvi_init(s);
@@ -2833,8 +2833,9 @@ static void amdvi_sysbus_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     X86IOMMUClass *dc_class = X86_IOMMU_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, amdvi_sysbus_reset);
+    rc->phases.exit = amdvi_sysbus_reset_exit;
     dc->vmsd = &vmstate_amdvi_sysbus;
     dc->hotpluggable = false;
     dc_class->realize = amdvi_sysbus_realize;

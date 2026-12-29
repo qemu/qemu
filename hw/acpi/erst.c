@@ -996,9 +996,9 @@ static void erst_realizefn(PCIDevice *pci_dev, Error **errp)
     trace_acpi_erst_realizefn_out(s->storage_size);
 }
 
-static void erst_reset(DeviceState *dev)
+static void erst_reset_hold(Object *obj, ResetType type)
 {
-    ERSTDeviceState *s = ACPIERST(dev);
+    ERSTDeviceState *s = ACPIERST(obj);
 
     trace_acpi_erst_reset_in(le32_to_cpu(s->header->record_count));
     s->operation = 0;
@@ -1029,7 +1029,7 @@ static void erst_class_init(ObjectClass *klass, const void *data)
     k->device_id = PCI_DEVICE_ID_REDHAT_ACPI_ERST;
     k->revision = 0x00;
     k->class_id = PCI_CLASS_OTHERS;
-    device_class_set_legacy_reset(dc, erst_reset);
+    RESETTABLE_CLASS(klass)->phases.hold = erst_reset_hold;
     dc->vmsd = &erst_vmstate;
     dc->user_creatable = true;
     dc->hotpluggable = false;

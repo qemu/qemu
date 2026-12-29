@@ -119,9 +119,9 @@ static void wdt_ib700_realize(DeviceState *dev, Error **errp)
     portio_list_add(&s->port_list, isa_address_space_io(&s->parent_obj), 0);
 }
 
-static void wdt_ib700_reset(DeviceState *dev)
+static void wdt_ib700_reset_hold(Object *obj, ResetType type)
 {
-    IB700State *s = IB700(dev);
+    IB700State *s = IB700(obj);
 
     ib700_debug("watchdog reset\n");
 
@@ -131,9 +131,10 @@ static void wdt_ib700_reset(DeviceState *dev)
 static void wdt_ib700_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = wdt_ib700_realize;
-    device_class_set_legacy_reset(dc, wdt_ib700_reset);
+    rc->phases.hold = wdt_ib700_reset_hold;
     dc->vmsd = &vmstate_ib700;
     set_bit(DEVICE_CATEGORY_WATCHDOG, dc->categories);
     dc->desc = "iBASE 700";

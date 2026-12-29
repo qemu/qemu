@@ -84,9 +84,9 @@ static void fsi_scratchpad_realize(DeviceState *dev, Error **errp)
                           ldev, TYPE_FSI_SCRATCHPAD, 0x400);
 }
 
-static void fsi_scratchpad_reset(DeviceState *dev)
+static void fsi_scratchpad_reset_hold(Object *obj, ResetType type)
 {
-    FSIScratchPad *s = SCRATCHPAD(dev);
+    FSIScratchPad *s = SCRATCHPAD(obj);
 
     memset(s->regs, 0, sizeof(s->regs));
 }
@@ -94,10 +94,11 @@ static void fsi_scratchpad_reset(DeviceState *dev)
 static void fsi_scratchpad_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->bus_type = TYPE_FSI_LBUS;
     dc->realize = fsi_scratchpad_realize;
-    device_class_set_legacy_reset(dc, fsi_scratchpad_reset);
+    rc->phases.hold = fsi_scratchpad_reset_hold;
 }
 
 static const TypeInfo fsi_scratchpad_info = {

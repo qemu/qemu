@@ -26,6 +26,7 @@
 #include "qemu/osdep.h"
 #include "hw/pci/pci_device.h"
 #include "hw/core/irq.h"
+#include "hw/core/resettable.h"
 #include "hw/nvram/eeprom93xx.h"
 #include "hw/scsi/esp.h"
 #include "migration/vmstate.h"
@@ -343,9 +344,9 @@ static const MemoryRegionOps esp_pci_io_ops = {
     },
 };
 
-static void esp_pci_hard_reset(DeviceState *dev)
+static void esp_pci_hard_reset_hold(Object *obj, ResetType type)
 {
-    PCIESPState *pci = PCI_ESP(dev);
+    PCIESPState *pci = PCI_ESP(obj);
     ESPState *s = &pci->esp;
 
     esp_hard_reset(s);
@@ -431,6 +432,7 @@ static void esp_pci_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = esp_pci_scsi_realize;
     k->exit = esp_pci_scsi_exit;
@@ -440,7 +442,7 @@ static void esp_pci_class_init(ObjectClass *klass, const void *data)
     k->class_id = PCI_CLASS_STORAGE_SCSI;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
     dc->desc = "AMD Am53c974 PCscsi-PCI SCSI adapter";
-    device_class_set_legacy_reset(dc, esp_pci_hard_reset);
+    rc->phases.hold = esp_pci_hard_reset_hold;
     dc->vmsd = &vmstate_esp_pci_scsi;
 }
 

@@ -119,10 +119,10 @@ static void via_ide_set_irq(void *opaque, int n, int level)
     qemu_set_irq(s->isa_irq[n], level);
 }
 
-static void via_ide_reset(DeviceState *dev)
+static void via_ide_reset_hold(Object *obj, ResetType type)
 {
-    PCIIDEState *d = PCI_IDE(dev);
-    PCIDevice *pd = PCI_DEVICE(dev);
+    PCIIDEState *d = PCI_IDE(obj);
+    PCIDevice *pd = PCI_DEVICE(obj);
     uint8_t *pci_conf = pd->config;
     int i;
 
@@ -250,7 +250,7 @@ static void via_ide_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, via_ide_reset);
+    RESETTABLE_CLASS(klass)->phases.hold = via_ide_reset_hold;
     dc->vmsd = &vmstate_ide_pci;
     /* Reason: only works as function of VIA southbridge */
     dc->user_creatable = false;

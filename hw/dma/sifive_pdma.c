@@ -30,7 +30,6 @@
 #include "exec/cpu-common.h"
 #include "migration/vmstate.h"
 #include "system/dma.h"
-#include "system/physmem.h"
 #include "hw/dma/sifive_pdma.h"
 
 #define DMA_CONTROL         0x000
@@ -76,6 +75,7 @@ static void sifive_pdma_run(SiFivePDMAState *s, int ch)
     uint64_t dst = s->chan[ch].next_dst;
     uint64_t src = s->chan[ch].next_src;
     uint32_t config = s->chan[ch].next_config;
+    const MemTxAttrs attrs = MEMTXATTRS_UNSPECIFIED;
     int wsize, rsize, size, remainder;
     uint8_t buf[64];
     int n;
@@ -122,16 +122,20 @@ static void sifive_pdma_run(SiFivePDMAState *s, int ch)
     s->chan[ch].exec_src = src;
 
     for (n = 0; n < bytes / size; n++) {
-        physical_memory_read(s->chan[ch].exec_src, buf, size);
-        physical_memory_write(s->chan[ch].exec_dst, buf, size);
+        address_space_read(&s->dma_as, s->chan[ch].exec_src, attrs,
+                           buf, size);
+        address_space_write(&s->dma_as, s->chan[ch].exec_dst, attrs,
+                            buf, size);
         s->chan[ch].exec_src += size;
         s->chan[ch].exec_dst += size;
         s->chan[ch].exec_bytes -= size;
     }
 
     if (remainder) {
-        physical_memory_read(s->chan[ch].exec_src, buf, remainder);
-        physical_memory_write(s->chan[ch].exec_dst, buf, remainder);
+        address_space_read(&s->dma_as, s->chan[ch].exec_src, attrs,
+                           buf, remainder);
+        address_space_write(&s->dma_as, s->chan[ch].exec_dst, attrs,
+                            buf, remainder);
         s->chan[ch].exec_src += remainder;
         s->chan[ch].exec_dst += remainder;
         s->chan[ch].exec_bytes -= remainder;
@@ -458,6 +462,11 @@ static void sifive_pdma_realize(DeviceState *dev, Error **errp)
     SiFivePDMAState *s = SIFIVE_PDMA(dev);
     int i;
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     memory_region_init_io(&s->iomem, OBJECT(dev), &sifive_pdma_ops, s,
                           TYPE_SIFIVE_PDMA, SIFIVE_PDMA_REG_SIZE);
     sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->iomem);
@@ -465,7 +474,21 @@ static void sifive_pdma_realize(DeviceState *dev, Error **errp)
     for (i = 0; i < SIFIVE_PDMA_IRQS; i++) {
         sysbus_init_irq(SYS_BUS_DEVICE(dev), &s->irq[i]);
     }
+
+    address_space_init(&s->dma_as, s->dma_mr, "sifive-pdma");
 }
+
+static void sifive_pdma_unrealize(DeviceState *dev)
+{
+    SiFivePDMAState *s = SIFIVE_PDMA(dev);
+
+    address_space_destroy(&s->dma_as);
+}
+
+static const Property sifive_pdma_properties[] = {
+    DEFINE_PROP_LINK("dma", SiFivePDMAState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
 
 static void sifive_pdma_class_init(ObjectClass *klass, const void *data)
 {
@@ -473,6 +496,8 @@ static void sifive_pdma_class_init(ObjectClass *klass, const void *data)
 
     dc->desc = "SiFive Platform DMA controller";
     dc->realize = sifive_pdma_realize;
+    device_class_set_props(dc, sifive_pdma_properties);
+    dc->unrealize = sifive_pdma_unrealize;
 }
 
 static const TypeInfo sifive_pdma_info = {

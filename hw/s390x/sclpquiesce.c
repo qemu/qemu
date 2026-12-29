@@ -13,6 +13,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/core/resettable.h"
 #include "hw/s390x/sclp.h"
 #include "migration/vmstate.h"
 #include "qemu/module.h"
@@ -105,9 +106,9 @@ static int quiesce_init(SCLPEvent *event)
     return 0;
 }
 
-static void quiesce_reset(DeviceState *dev)
+static void quiesce_reset_hold(Object *obj, ResetType type)
 {
-   SCLPEvent *event = SCLP_EVENT(dev);
+   SCLPEvent *event = SCLP_EVENT(obj);
 
    event->event_pending = false;
 }
@@ -116,8 +117,9 @@ static void quiesce_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     SCLPEventClass *k = SCLP_EVENT_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, quiesce_reset);
+    rc->phases.hold = quiesce_reset_hold;
     dc->vmsd = &vmstate_sclpquiesce;
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     /*

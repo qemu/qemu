@@ -86,10 +86,8 @@ enum {
 #define IIC_DIRECTCNTL_MSDA (1 << 1)
 #define IIC_DIRECTCNTL_MSCL (1 << 0)
 
-static void ppc4xx_i2c_reset(DeviceState *s)
+static void ppc4xx_i2c_do_reset(PPC4xxI2CState *i2c)
 {
-    PPC4xxI2CState *i2c = PPC4xx_I2C(s);
-
     i2c->mdidx = -1;
     memset(i2c->mdata, 0, ARRAY_SIZE(i2c->mdata));
     /* [hl][ms]addr are not affected by reset */
@@ -102,6 +100,11 @@ static void ppc4xx_i2c_reset(DeviceState *s)
     i2c->xfrcnt = 0;
     i2c->xtcntlss = 0;
     i2c->directcntl = 0xf; /* all non-reserved bits set */
+}
+
+static void ppc4xx_i2c_reset_hold(Object *obj, ResetType type)
+{
+    ppc4xx_i2c_do_reset(PPC4xx_I2C(obj));
 }
 
 static uint64_t ppc4xx_i2c_readb(void *opaque, hwaddr addr, unsigned int size)
@@ -308,7 +311,7 @@ static void ppc4xx_i2c_writeb(void *opaque, hwaddr addr, uint64_t value,
         i2c->xtcntlss &= ~(value & 0xf0);
         if (value & IIC_XTCNTLSS_SRST) {
             /* Is it actually a full reset? U-Boot sets some regs before */
-            ppc4xx_i2c_reset(DEVICE(i2c));
+            ppc4xx_i2c_do_reset(i2c);
             break;
         }
         break;
@@ -356,9 +359,9 @@ static void ppc4xx_i2c_init(Object *o)
 
 static void ppc4xx_i2c_class_init(ObjectClass *klass, const void *data)
 {
-    DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, ppc4xx_i2c_reset);
+    rc->phases.hold = ppc4xx_i2c_reset_hold;
 }
 
 static const TypeInfo ppc4xx_i2c_type_info = {

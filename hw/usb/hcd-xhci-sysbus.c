@@ -97,11 +97,17 @@ static const VMStateDescription vmstate_xhci_sysbus = {
     }
 };
 
+static void xhci_sysbus_reset_hold(Object *obj, ResetType type)
+{
+    xhci_sysbus_reset(DEVICE(obj));
+}
+
 static void xhci_sysbus_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, xhci_sysbus_reset);
+    rc->phases.hold = xhci_sysbus_reset_hold;
     dc->realize = xhci_sysbus_realize;
     dc->vmsd = &vmstate_xhci_sysbus;
     device_class_set_props(dc, xhci_sysbus_props);

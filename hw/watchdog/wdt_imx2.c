@@ -43,9 +43,9 @@ static void imx2_wdt_expired(void *opaque)
     }
 }
 
-static void imx2_wdt_reset(DeviceState *dev)
+static void imx2_wdt_reset_hold(Object *obj, ResetType type)
 {
-    IMX2WdtState *s = IMX2_WDT(dev);
+    IMX2WdtState *s = IMX2_WDT(obj);
 
     ptimer_transaction_begin(s->timer);
     ptimer_stop(s->timer);
@@ -301,10 +301,11 @@ static const Property imx2_wdt_properties[] = {
 static void imx2_wdt_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     device_class_set_props(dc, imx2_wdt_properties);
     dc->realize = imx2_wdt_realize;
-    device_class_set_legacy_reset(dc, imx2_wdt_reset);
+    rc->phases.hold = imx2_wdt_reset_hold;
     dc->vmsd = &vmstate_imx2_wdt;
     dc->desc = "i.MX2 watchdog timer";
     set_bit(DEVICE_CATEGORY_WATCHDOG, dc->categories);

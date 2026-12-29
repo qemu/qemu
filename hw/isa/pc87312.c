@@ -282,9 +282,9 @@ static int pc87312_post_load(void *opaque, int version_id)
     return 0;
 }
 
-static void pc87312_reset(DeviceState *d)
+static void pc87312_reset_hold(Object *obj, ResetType type)
 {
-    PC87312State *s = PC87312(d);
+    PC87312State *s = PC87312(obj);
 
     pc87312_soft_reset(s);
 }
@@ -336,8 +336,9 @@ static void pc87312_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     ISASuperIOClass *sc = ISA_SUPERIO_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, pc87312_reset);
+    rc->phases.hold = pc87312_reset_hold;
     dc->vmsd = &vmstate_pc87312;
     device_class_set_parent_realize(dc, pc87312_realize,
                                     &sc->parent_realize);

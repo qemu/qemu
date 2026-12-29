@@ -14,6 +14,7 @@
 #include "qemu/osdep.h"
 #include "hw/scsi/lasi_ncr710.h"
 #include "hw/scsi/ncr53c710.h"
+#include "hw/core/resettable.h"
 #include "hw/core/sysbus.h"
 #include "qemu/timer.h"
 #include "qemu/log.h"
@@ -234,9 +235,9 @@ DeviceState *lasi_ncr710_init(MemoryRegion *addr_space, hwaddr hpa,
     return dev;
 }
 
-static void lasi_ncr710_reset(DeviceState *dev)
+static void lasi_ncr710_reset_hold(Object *obj, ResetType type)
 {
-    LasiNCR710State *s = LASI_NCR710(dev);
+    LasiNCR710State *s = LASI_NCR710(obj);
     trace_lasi_ncr710_device_reset();
     ncr710_soft_reset(&s->ncr710);
     /* A device reset clears EA and FC1; only ISTAT.RST keeps them. */
@@ -247,13 +248,14 @@ static void lasi_ncr710_reset(DeviceState *dev)
 static void lasi_ncr710_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = lasi_ncr710_realize;
     dc->unrealize = lasi_ncr710_unrealize;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
     dc->fw_name = "scsi";
     dc->desc = "HP-PARISC LASI NCR710 SCSI adapter";
-    device_class_set_legacy_reset(dc, lasi_ncr710_reset);
+    rc->phases.hold = lasi_ncr710_reset_hold;
     dc->vmsd = &vmstate_lasi_ncr710;
     dc->user_creatable = false;
 }

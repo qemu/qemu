@@ -27,6 +27,7 @@
 #include "hw/block/block.h"
 #include "hw/block/flash.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/core/qdev-properties-system.h"
 #include "hw/ssi/ssi.h"
 #include "migration/vmstate.h"
@@ -50,6 +51,7 @@ enum spi_flash_option_flags {
     EEPROM                 = BIT(2),
     HAS_SR_TB              = BIT(3),
     HAS_SR_BP3_BIT6        = BIT(4),
+    HAS_PAGE_SIZE_CFG      = BIT(5),
 };
 
 typedef struct FlashPartInfo {
@@ -183,7 +185,8 @@ static const FlashPartInfo known_devices[] = {
     { INFO("at25df321a",  0x1f4701,      0,  64 << 10,  64, ER_4K) },
     { INFO("at25df641",   0x1f4800,      0,  64 << 10, 128, ER_4K) },
 
-    { INFO("at26f004",    0x1f0400,      0,  64 << 10,   8, ER_4K) },
+    { INFO("at26f004",    0x1f0400,      0,  64 << 10,   8, ER_4K),
+      .page_size = 1 },
     { INFO("at26df081a",  0x1f4501,      0,  64 << 10,  16, ER_4K) },
     { INFO("at26df161a",  0x1f4601,      0,  64 << 10,  32, ER_4K) },
     { INFO("at26df321",   0x1f4700,      0,  64 << 10,  64, ER_4K) },
@@ -194,8 +197,10 @@ static const FlashPartInfo known_devices[] = {
      * Atmel EEPROMS - it is assumed, that don't care bit in command
      * is set to 0. Block protection is not supported.
      */
-    { INFO("at25128a-nonjedec", 0x0,     0,         1, 131072, EEPROM) },
-    { INFO("at25256a-nonjedec", 0x0,     0,         1, 262144, EEPROM) },
+    { INFO("at25128a-nonjedec", 0x0,     0,         1, 131072, EEPROM),
+      .page_size = 64 },
+    { INFO("at25256a-nonjedec", 0x0,     0,         1, 262144, EEPROM),
+      .page_size = 64 },
 
     /* EON -- en25xxx */
     { INFO("en25f32",     0x1c3116,      0,  64 << 10,  64, ER_4K) },
@@ -289,10 +294,13 @@ static const FlashPartInfo known_devices[] = {
      */
     { INFO("s25sl032p",   0x010215, 0x4d00,  64 << 10,  64, ER_4K) },
     { INFO("s25sl064p",   0x010216, 0x4d00,  64 << 10, 128, ER_4K) },
-    { INFO("s25fl256s0",  0x010219, 0x4d00, 256 << 10, 128, 0) },
+    { INFO("s25fl256s0",  0x010219, 0x4d00, 256 << 10, 128, 0),
+      .page_size = 512 },
     { INFO("s25fl256s1",  0x010219, 0x4d01,  64 << 10, 512, 0) },
-    { INFO6("s25fl512s",  0x010220, 0x4d0080, 256 << 10, 256, 0) },
-    { INFO6("s70fl01gs",  0x010221, 0x4d0080, 256 << 10, 512, 0) },
+    { INFO6("s25fl512s",  0x010220, 0x4d0080, 256 << 10, 256, 0),
+      .page_size = 512 },
+    { INFO6("s70fl01gs",  0x010221, 0x4d0080, 256 << 10, 512, 0),
+      .page_size = 512 },
     { INFO("s25sl12800",  0x012018, 0x0300, 256 << 10,  64, 0) },
     { INFO("s25sl12801",  0x012018, 0x0301,  64 << 10, 256, 0) },
     { INFO("s25fl129p0",  0x012018, 0x4d00, 256 << 10,  64, 0) },
@@ -306,19 +314,30 @@ static const FlashPartInfo known_devices[] = {
     { INFO("s25fl064k",   0xef4017,      0,  64 << 10, 128, ER_4K | ER_32K) },
 
     /* Spansion --  boot sectors support  */
-    { INFO6("s25fs512s",    0x010220, 0x4d0081, 256 << 10, 256, 0) },
-    { INFO6("s70fs01gs",    0x010221, 0x4d0081, 256 << 10, 512, 0) },
+    { INFO6("s25fs512s",    0x010220, 0x4d0081, 256 << 10, 256,
+            HAS_PAGE_SIZE_CFG) },
+    { INFO6("s70fs01gs",    0x010221, 0x4d0081, 256 << 10, 512,
+            HAS_PAGE_SIZE_CFG) },
 
     /* SST -- large erase sizes are "overlays", "sectors" are 4<< 10 */
-    { INFO("sst25vf040b", 0xbf258d,      0,  64 << 10,   8, ER_4K) },
-    { INFO("sst25vf080b", 0xbf258e,      0,  64 << 10,  16, ER_4K) },
-    { INFO("sst25vf016b", 0xbf2541,      0,  64 << 10,  32, ER_4K) },
-    { INFO("sst25vf032b", 0xbf254a,      0,  64 << 10,  64, ER_4K) },
-    { INFO("sst25wf512",  0xbf2501,      0,  64 << 10,   1, ER_4K) },
-    { INFO("sst25wf010",  0xbf2502,      0,  64 << 10,   2, ER_4K) },
-    { INFO("sst25wf020",  0xbf2503,      0,  64 << 10,   4, ER_4K) },
-    { INFO("sst25wf040",  0xbf2504,      0,  64 << 10,   8, ER_4K) },
-    { INFO("sst25wf080",  0xbf2505,      0,  64 << 10,  16, ER_4K) },
+    { INFO("sst25vf040b", 0xbf258d,      0,  64 << 10,   8, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25vf080b", 0xbf258e,      0,  64 << 10,  16, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25vf016b", 0xbf2541,      0,  64 << 10,  32, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25vf032b", 0xbf254a,      0,  64 << 10,  64, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf512",  0xbf2501,      0,  64 << 10,   1, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf010",  0xbf2502,      0,  64 << 10,   2, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf020",  0xbf2503,      0,  64 << 10,   4, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf040",  0xbf2504,      0,  64 << 10,   8, ER_4K),
+      .page_size = 1 },
+    { INFO("sst25wf080",  0xbf2505,      0,  64 << 10,  16, ER_4K),
+      .page_size = 1 },
 
     /* ST Microelectronics -- newer production may have feature updates */
     { INFO("m25p05",      0x202010,      0,  32 << 10,   2, 0) },
@@ -461,6 +480,7 @@ typedef enum {
     STATE_COLLECTING_VAR_LEN_DATA,
     STATE_READING_DATA,
     STATE_READING_SFDP,
+    STATE_IGNORING_DATA,
 } CMDState;
 
 typedef enum {
@@ -628,7 +648,6 @@ static void flash_erase(Flash *s, int offset, FlashCMD cmd)
     case DIE_ERASE:
         if (s->pi->die_cnt) {
             len = s->size / s->pi->die_cnt;
-            offset = offset & (~(len - 1));
         } else {
             qemu_log_mask(LOG_GUEST_ERROR, "M25P80: die erase is not supported"
                           " by device\n");
@@ -638,6 +657,9 @@ static void flash_erase(Flash *s, int offset, FlashCMD cmd)
     default:
         abort();
     }
+
+    assert(is_power_of_2(len));
+    offset = QEMU_ALIGN_DOWN(offset, len);
 
     trace_m25p80_flash_erase(s, offset, len);
 
@@ -652,6 +674,8 @@ static void flash_erase(Flash *s, int offset, FlashCMD cmd)
     }
     memset(s->storage + offset, 0xff, len);
     flash_sync_area(s, offset, len);
+
+    s->write_enable = false;
 }
 
 static inline void flash_sync_dirty(Flash *s, int64_t newpage)
@@ -1602,6 +1626,11 @@ static int m25p80_cs(SSIPeripheral *ss, bool select)
         if (s->state == STATE_COLLECTING_VAR_LEN_DATA) {
             complete_collecting_data(s);
         }
+        /* Deassert WEL at the end of a non-AAI page program */
+        if ((s->state == STATE_PAGE_PROGRAM ||
+             s->state == STATE_IGNORING_DATA) && !s->aai_enable) {
+            s->write_enable = false;
+        }
         s->len = 0;
         s->pos = 0;
         s->state = STATE_IDLE;
@@ -1624,10 +1653,22 @@ static uint32_t m25p80_transfer8(SSIPeripheral *ss, uint32_t tx)
 
     switch (s->state) {
 
-    case STATE_PAGE_PROGRAM:
+    case STATE_PAGE_PROGRAM: {
+        uint32_t page_size = s->pi->page_size;
+
+        if (s->pi->flags & HAS_PAGE_SIZE_CFG) {
+            page_size <<= extract32(s->spansion_cr3nv, 4, 1);
+        }
         trace_m25p80_page_program(s, s->cur_addr, (uint8_t)tx);
         flash_write8(s, s->cur_addr, (uint8_t)tx);
-        s->cur_addr = (s->cur_addr + 1) & (s->size - 1);
+        if (s->cmd_in_progress == AAI_WP) {
+            s->cur_addr = (s->cur_addr + 1) & (s->size - 1);
+        } else if (page_size == 1) {
+            s->state = STATE_IGNORING_DATA;
+        } else {
+            s->cur_addr = (s->cur_addr & ~(page_size - 1)) |
+                         ((s->cur_addr + 1) & (page_size - 1));
+        }
 
         if (get_man(s) == MAN_SST && s->aai_enable && s->cur_addr == 0) {
             /*
@@ -1640,6 +1681,7 @@ static uint32_t m25p80_transfer8(SSIPeripheral *ss, uint32_t tx)
         }
 
         break;
+    }
 
     case STATE_READ:
         r = s->storage[s->cur_addr];
@@ -1697,6 +1739,9 @@ static uint32_t m25p80_transfer8(SSIPeripheral *ss, uint32_t tx)
         s->cur_addr = (s->cur_addr + 1) & (M25P80_SFDP_MAX_SIZE - 1);
         break;
 
+    case STATE_IGNORING_DATA:
+        break;
+
     default:
     case STATE_IDLE:
         decode_new_cmd(s, (uint8_t)tx);
@@ -1750,9 +1795,9 @@ static void m25p80_realize(SSIPeripheral *ss, Error **errp)
                             m25p80_write_protect_pin_irq_handler, "WP#", 1);
 }
 
-static void m25p80_reset(DeviceState *d)
+static void m25p80_reset_hold(Object *obj, ResetType type)
 {
-    Flash *s = M25P80(d);
+    Flash *s = M25P80(obj);
 
     s->wp_level = true;
     s->status_register_write_disabled = false;
@@ -1914,6 +1959,7 @@ static void m25p80_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
     SSIPeripheralClass *k = SSI_PERIPHERAL_CLASS(klass);
     M25P80Class *mc = M25P80_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = m25p80_realize;
     k->transfer = m25p80_transfer8;
@@ -1921,7 +1967,7 @@ static void m25p80_class_init(ObjectClass *klass, const void *data)
     k->cs_polarity = SSI_CS_LOW;
     dc->vmsd = &vmstate_m25p80;
     device_class_set_props(dc, m25p80_properties);
-    device_class_set_legacy_reset(dc, m25p80_reset);
+    rc->phases.hold = m25p80_reset_hold;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
     mc->pi = data;
     dc->desc = "Serial Flash";

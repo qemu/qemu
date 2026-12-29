@@ -83,12 +83,12 @@ static enum TPMVersion tpm_tis_isa_get_tpm_version(TPMIf *ti)
     return tpm_tis_get_tpm_version(s);
 }
 
-static void tpm_tis_isa_reset(DeviceState *dev)
+static void tpm_tis_isa_reset_hold(Object *obj, ResetType type)
 {
-    TPMStateISA *isadev = TPM_TIS_ISA(dev);
+    TPMStateISA *isadev = TPM_TIS_ISA(obj);
     TPMState *s = &isadev->state;
 
-    return tpm_tis_reset(s, true);
+    tpm_tis_reset(s, true);
 }
 
 static const Property tpm_tis_isa_properties[] = {
@@ -168,13 +168,14 @@ static void tpm_tis_isa_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
     TPMIfClass *tc = TPM_IF_CLASS(klass);
     AcpiDevAmlIfClass *adevc = ACPI_DEV_AML_IF_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     device_class_set_props(dc, tpm_tis_isa_properties);
     dc->vmsd  = &vmstate_tpm_tis_isa;
     tc->model = TPM_MODEL_TPM_TIS;
     tc->ppi_enabled = true;
     dc->realize = tpm_tis_isa_realizefn;
-    device_class_set_legacy_reset(dc, tpm_tis_isa_reset);
+    rc->phases.hold = tpm_tis_isa_reset_hold;
     tc->request_completed = tpm_tis_isa_request_completed;
     tc->get_version = tpm_tis_isa_get_tpm_version;
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);

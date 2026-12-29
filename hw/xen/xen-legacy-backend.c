@@ -25,7 +25,6 @@
 #include "qemu/osdep.h"
 
 #include "hw/core/sysbus.h"
-#include "hw/core/boards.h"
 #include "hw/core/qdev-properties.h"
 #include "qemu/main-loop.h"
 #include "qapi/error.h"
@@ -576,15 +575,6 @@ static int xenstore_scan(const char *type, int dom, const struct XenDevOps *ops)
 
 /* -------------------------------------------------------------------- */
 
-static void xen_set_dynamic_sysbus(void)
-{
-    Object *machine = qdev_get_machine();
-    ObjectClass *oc = object_get_class(machine);
-    MachineClass *mc = MACHINE_CLASS(oc);
-
-    machine_class_allow_dynamic_sysbus_dev(mc, TYPE_XENSYSDEV);
-}
-
 void xen_be_init(void)
 {
     xenstore = qemu_xen_xs_open();
@@ -602,8 +592,6 @@ void xen_be_init(void)
     sysbus_realize_and_unref(SYS_BUS_DEVICE(xen_sysdev), &error_fatal);
     xen_sysbus = qbus_new(TYPE_XENSYSBUS, xen_sysdev, "xen-sysbus");
     qbus_set_bus_hotplug_handler(xen_sysbus);
-
-    xen_set_dynamic_sysbus();
 }
 
 int xen_be_register(const char *type, const struct XenDevOps *ops)

@@ -28,7 +28,6 @@
 #include "migration/vmstate.h"
 #include "hw/dma/i8257.h"
 #include "exec/cpu-common.h"
-#include "system/physmem.h"
 #include "qapi/error.h"
 #include "qemu/main-loop.h"
 #include "qemu/module.h"
@@ -407,12 +406,48 @@ static bool i8257_is_verify_transfer(I8257Regs *r)
     return (r->mode & 0x0c) == 0;
 }
 
+/* Return the memory address of byte @pos of the current transfer */
+static hwaddr i8257_dma_addr(I8257State *d, I8257Regs *r, int pos)
+{
+    hwaddr addr = ((r->pageh & 0x7f) << 24) | (r->page << 16) | r->now[ADDR];
+
+    if (r->mode & 0x20) {
+        /* The address decrements by transfer unit, not by byte */
+        int off = pos & ((1 << d->dshift) - 1);
+
+        return addr - (pos - off) + off;
+    }
+
+    return addr + pos;
+}
+
+static void i8257_dma_rw(I8257State *d, I8257Regs *r,
+                         uint8_t *buf, int pos, int len, bool is_write)
+{
+    const MemTxAttrs attrs = MEMTXATTRS_UNSPECIFIED;
+    int unit = 1 << d->dshift;
+
+    while (len > 0) {
+        hwaddr addr = i8257_dma_addr(d, r, pos);
+        int n = len;
+
+        if (r->mode & 0x20) {
+            n = MIN(n, unit - (pos & (unit - 1)));
+        }
+
+        address_space_rw(&d->dma_as, addr, attrs, buf, n, is_write);
+
+        buf += n;
+        pos += n;
+        len -= n;
+    }
+}
+
 static int i8257_dma_read_memory(IsaDma *obj, int nchan, void *buf, int pos,
                                  int len)
 {
     I8257State *d = I8257(obj);
     I8257Regs *r = &d->regs[nchan & 3];
-    hwaddr addr = ((r->pageh & 0x7f) << 24) | (r->page << 16) | r->now[ADDR];
 
     if (i8257_is_verify_transfer(r)) {
         /*
@@ -431,19 +466,7 @@ static int i8257_dma_read_memory(IsaDma *obj, int nchan, void *buf, int pos,
         return len;
     }
 
-    if (r->mode & 0x20) {
-        int i;
-        uint8_t *p = buf;
-
-        physical_memory_read(addr - pos - len, buf, len);
-        /* What about 16bit transfers? */
-        for (i = 0; i < len >> 1; i++) {
-            uint8_t b = p[len - i - 1];
-            p[i] = b;
-        }
-    }
-    else
-        physical_memory_read(addr + pos, buf, len);
+    i8257_dma_rw(d, r, buf, pos, len, false);
 
     return len;
 }
@@ -453,25 +476,12 @@ static int i8257_dma_write_memory(IsaDma *obj, int nchan, void *buf, int pos,
 {
     I8257State *s = I8257(obj);
     I8257Regs *r = &s->regs[nchan & 3];
-    hwaddr addr = ((r->pageh & 0x7f) << 24) | (r->page << 16) | r->now[ADDR];
 
     if (i8257_is_verify_transfer(r)) {
         return len;
     }
 
-    if (r->mode & 0x20) {
-        int i;
-        uint8_t *p = buf;
-
-        physical_memory_write(addr - pos - len, buf, len);
-        /* What about 16bit transfers? */
-        for (i = 0; i < len; i++) {
-            uint8_t b = p[len - i - 1];
-            p[i] = b;
-        }
-    }
-    else
-        physical_memory_write(addr + pos, buf, len);
+    i8257_dma_rw(s, r, buf, pos, len, true);
 
     return len;
 }
@@ -581,6 +591,11 @@ static void i8257_realize(DeviceState *dev, Error **errp)
     I8257State *d = I8257(dev);
     int i;
 
+    if (!d->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     memory_region_init_io(&d->channel_io, OBJECT(dev), &channel_io_ops, d,
                           "dma-chan", 8 << d->dshift);
     memory_region_add_subregion(isa_address_space_io(isa),
@@ -605,6 +620,14 @@ static void i8257_realize(DeviceState *dev, Error **errp)
     }
 
     d->dma_bh = qemu_bh_new(i8257_dma_run, d);
+    address_space_init(&d->dma_as, d->dma_mr, "i8257");
+}
+
+static void i8257_unrealize(DeviceState *dev)
+{
+    I8257State *d = I8257(dev);
+
+    address_space_destroy(&d->dma_as);
 }
 
 static const Property i8257_properties[] = {
@@ -612,6 +635,8 @@ static const Property i8257_properties[] = {
     DEFINE_PROP_INT32("page-base", I8257State, page_base, 0x80),
     DEFINE_PROP_INT32("pageh-base", I8257State, pageh_base, 0x480),
     DEFINE_PROP_INT32("dshift", I8257State, dshift, 0),
+    DEFINE_PROP_LINK("dma", I8257State, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
 };
 
 static void i8257_class_init(ObjectClass *klass, const void *data)
@@ -620,6 +645,7 @@ static void i8257_class_init(ObjectClass *klass, const void *data)
     IsaDmaClass *idc = ISADMA_CLASS(klass);
 
     dc->realize = i8257_realize;
+    dc->unrealize = i8257_unrealize;
     device_class_set_legacy_reset(dc, i8257_reset);
     dc->vmsd = &vmstate_i8257;
     device_class_set_props(dc, i8257_properties);
@@ -653,7 +679,8 @@ static void i8257_register_types(void)
 
 type_init(i8257_register_types)
 
-void i8257_dma_init(Object *parent, ISABus *bus, bool high_page_enable)
+void i8257_dma_init(Object *parent, ISABus *bus, MemoryRegion *dma_mr,
+                    bool high_page_enable)
 {
     ISADevice *isa1, *isa2;
     DeviceState *d;
@@ -665,6 +692,7 @@ void i8257_dma_init(Object *parent, ISABus *bus, bool high_page_enable)
     qdev_prop_set_int32(d, "page-base", 0x80);
     qdev_prop_set_int32(d, "pageh-base", high_page_enable ? 0x480 : -1);
     qdev_prop_set_int32(d, "dshift", 0);
+    object_property_set_link(OBJECT(d), "dma", OBJECT(dma_mr), &error_abort);
     isa_realize_and_unref(isa1, bus, &error_fatal);
 
     isa2 = isa_new(TYPE_I8257);
@@ -674,6 +702,7 @@ void i8257_dma_init(Object *parent, ISABus *bus, bool high_page_enable)
     qdev_prop_set_int32(d, "page-base", 0x88);
     qdev_prop_set_int32(d, "pageh-base", high_page_enable ? 0x488 : -1);
     qdev_prop_set_int32(d, "dshift", 1);
+    object_property_set_link(OBJECT(d), "dma", OBJECT(dma_mr), &error_abort);
     isa_realize_and_unref(isa2, bus, &error_fatal);
 
     isa_bus_dma(bus, ISADMA(isa1), ISADMA(isa2));

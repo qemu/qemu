@@ -212,9 +212,9 @@ static void timer_event1(void *opaque)
     timer_events(cmt, 1);
 }
 
-static void rcmt_reset(DeviceState *dev)
+static void rcmt_hold_reset(Object *obj, ResetType type)
 {
-    RCMTState *cmt = RCMT(dev);
+    RCMTState *cmt = RCMT(obj);
     cmt->cmstr = 0;
     cmt->cmcr[0] = cmt->cmcr[1] = 0;
     cmt->cmcnt[0] = cmt->cmcnt[1] = 0;
@@ -260,9 +260,10 @@ static const Property rcmt_properties[] = {
 static void rcmt_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->vmsd = &vmstate_rcmt;
-    device_class_set_legacy_reset(dc, rcmt_reset);
+    rc->phases.hold = rcmt_hold_reset;
     device_class_set_props(dc, rcmt_properties);
 }
 

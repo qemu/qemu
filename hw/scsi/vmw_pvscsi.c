@@ -34,6 +34,7 @@
 #include "scsi/constants.h"
 #include "hw/pci/msi.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "system/physmem.h"
 #include "vmw_pvscsi.h"
 #include "trace.h"
@@ -1244,10 +1245,9 @@ pvscsi_uninit(PCIDevice *pci_dev)
 }
 
 static void
-pvscsi_reset(DeviceState *dev)
+pvscsi_reset_hold(Object *obj, ResetType type)
 {
-    PCIDevice *d = PCI_DEVICE(dev);
-    PVSCSIState *s = PVSCSI(d);
+    PVSCSIState *s = PVSCSI(obj);
 
     trace_pvscsi_state("reset");
     pvscsi_reset_adapter(s);
@@ -1333,6 +1333,7 @@ static void pvscsi_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
     HotplugHandlerClass *hc = HOTPLUG_HANDLER_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = pvscsi_realizefn;
     k->exit = pvscsi_uninit;
@@ -1340,7 +1341,7 @@ static void pvscsi_class_init(ObjectClass *klass, const void *data)
     k->device_id = PCI_DEVICE_ID_VMWARE_PVSCSI;
     k->class_id = PCI_CLASS_STORAGE_SCSI;
     k->subsystem_id = 0x1000;
-    device_class_set_legacy_reset(dc, pvscsi_reset);
+    rc->phases.hold = pvscsi_reset_hold;
     dc->vmsd = &vmstate_pvscsi;
     device_class_set_props(dc, pvscsi_properties);
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);

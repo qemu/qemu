@@ -22,6 +22,7 @@
 #define HW_SOC_DMA_H
 
 #include "exec/hwaddr.h"
+#include "system/memory.h"
 
 struct soc_dma_s;
 struct soc_dma_ch_s;
@@ -72,6 +73,7 @@ struct soc_dma_s {
     soc_dma_transfer_t setup_fn;
     /* Set by soc_dma_init() for use by the DMA module.  */
     struct soc_dma_ch_s *ch;
+    AddressSpace as;
 };
 
 /* Call to activate or stop a DMA channel.  */
@@ -87,7 +89,7 @@ void soc_dma_ch_update(struct soc_dma_ch_s *ch);
 
 /* The SoC should call this when the DMA module is being reset.  */
 void soc_dma_reset(struct soc_dma_s *s);
-struct soc_dma_s *soc_dma_init(int n);
+struct soc_dma_s *soc_dma_init(int n, MemoryRegion *memory);
 
 void soc_dma_port_add_mem(struct soc_dma_s *dma,
                           hwaddr virt_base, size_t size);

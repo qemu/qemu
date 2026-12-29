@@ -314,6 +314,10 @@ static void k230_soc_realize(DeviceState *dev, Error **errp)
                        qdev_get_gpio_in(DEVICE(s->c908_plic), K230_WDT1_IRQ));
 
     /* Gsdma */
+    if (!object_property_set_link(OBJECT(&s->gsdma), "dma", OBJECT(sys_mem),
+                                  errp)) {
+        return;
+    }
     if (!sysbus_realize(SYS_BUS_DEVICE(&s->gsdma), errp)) {
         return;
     }

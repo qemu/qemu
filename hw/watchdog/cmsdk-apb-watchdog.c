@@ -306,9 +306,9 @@ static void cmsdk_apb_watchdog_tick(void *opaque)
     cmsdk_apb_watchdog_update(s);
 }
 
-static void cmsdk_apb_watchdog_reset(DeviceState *dev)
+static void cmsdk_apb_watchdog_reset_hold(Object *obj, ResetType type)
 {
-    CMSDKAPBWatchdog *s = CMSDK_APB_WATCHDOG(dev);
+    CMSDKAPBWatchdog *s = CMSDK_APB_WATCHDOG(obj);
 
     trace_cmsdk_apb_watchdog_reset();
     s->control = 0;
@@ -397,10 +397,11 @@ static const VMStateDescription cmsdk_apb_watchdog_vmstate = {
 static void cmsdk_apb_watchdog_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = cmsdk_apb_watchdog_realize;
     dc->vmsd = &cmsdk_apb_watchdog_vmstate;
-    device_class_set_legacy_reset(dc, cmsdk_apb_watchdog_reset);
+    rc->phases.hold = cmsdk_apb_watchdog_reset_hold;
 }
 
 static const TypeInfo cmsdk_apb_watchdog_info = {

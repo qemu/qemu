@@ -19,6 +19,7 @@
 #include "qemu/osdep.h"
 #include "qapi/error.h"
 #include "qemu/module.h"
+#include "hw/core/resettable.h"
 
 #include "hw/s390x/sclp.h"
 #include "migration/vmstate.h"
@@ -426,9 +427,9 @@ static void realize_event_facility(DeviceState *dev, Error **errp)
     }
 }
 
-static void reset_event_facility(DeviceState *dev)
+static void reset_event_facility_hold(Object *obj, ResetType type)
 {
-    SCLPEventFacility *sdev = EVENT_FACILITY(dev);
+    SCLPEventFacility *sdev = EVENT_FACILITY(obj);
 
     sdev->receive_mask = 0;
 }
@@ -438,9 +439,10 @@ static void init_event_facility_class(ObjectClass *klass, const void *data)
     SysBusDeviceClass *sbdc = SYS_BUS_DEVICE_CLASS(klass);
     DeviceClass *dc = DEVICE_CLASS(sbdc);
     SCLPEventFacilityClass *k = EVENT_FACILITY_CLASS(dc);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = realize_event_facility;
-    device_class_set_legacy_reset(dc, reset_event_facility);
+    rc->phases.hold = reset_event_facility_hold;
     dc->vmsd = &vmstate_event_facility;
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     k->command_handler = command_handler;

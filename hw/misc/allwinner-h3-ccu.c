@@ -163,9 +163,9 @@ static const MemoryRegionOps allwinner_h3_ccu_ops = {
     .impl.min_access_size = 4,
 };
 
-static void allwinner_h3_ccu_reset(DeviceState *dev)
+static void allwinner_h3_ccu_hold_reset(Object *obj, ResetType type)
 {
-    AwH3ClockCtlState *s = AW_H3_CCU(dev);
+    AwH3ClockCtlState *s = AW_H3_CCU(obj);
 
     /* Set default values for registers */
     s->regs[REG_INDEX(REG_PLL_CPUX)] = REG_PLL_CPUX_RST;
@@ -221,8 +221,9 @@ static const VMStateDescription allwinner_h3_ccu_vmstate = {
 static void allwinner_h3_ccu_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, allwinner_h3_ccu_reset);
+    rc->phases.hold = allwinner_h3_ccu_hold_reset;
     dc->vmsd = &allwinner_h3_ccu_vmstate;
 }
 

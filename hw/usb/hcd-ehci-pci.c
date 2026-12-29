@@ -110,10 +110,9 @@ static void usb_ehci_pci_exit(PCIDevice *dev)
     s->irq = NULL;
 }
 
-static void usb_ehci_pci_reset(DeviceState *dev)
+static void usb_ehci_pci_reset_hold(Object *obj, ResetType type)
 {
-    PCIDevice *pci_dev = PCI_DEVICE(dev);
-    EHCIPCIState *i = PCI_EHCI(pci_dev);
+    EHCIPCIState *i = PCI_EHCI(obj);
     EHCIState *s = &i->ehci;
 
     ehci_reset(s);
@@ -153,6 +152,7 @@ static void ehci_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = usb_ehci_pci_realize;
     k->exit = usb_ehci_pci_exit;
@@ -160,7 +160,7 @@ static void ehci_class_init(ObjectClass *klass, const void *data)
     k->config_write = usb_ehci_pci_write_config;
     dc->vmsd = &vmstate_ehci_pci;
     device_class_set_props(dc, ehci_pci_properties);
-    device_class_set_legacy_reset(dc, usb_ehci_pci_reset);
+    rc->phases.hold = usb_ehci_pci_reset_hold;
 }
 
 static void ehci_data_class_init(ObjectClass *klass, const void *data)

@@ -127,9 +127,9 @@ static void npcm7xx_sdhci_realize(DeviceState *dev, Error **errp)
     s->regs.prstvals[3] = NPCM7XX_PRSTVALS_3_RESET;
 }
 
-static void npcm7xx_sdhci_reset(DeviceState *dev)
+static void npcm7xx_sdhci_reset_hold(Object *obj, ResetType type)
 {
-    NPCM7xxSDHCIState *s = NPCM7XX_SDHCI(dev);
+    NPCM7xxSDHCIState *s = NPCM7XX_SDHCI(obj);
     device_cold_reset(DEVICE(&s->sdhci));
     s->regs.boottoctrl = 0;
 
@@ -152,10 +152,11 @@ static const VMStateDescription vmstate_npcm7xx_sdhci = {
 static void npcm7xx_sdhci_class_init(ObjectClass *classp, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(classp);
+    ResettableClass *rc = RESETTABLE_CLASS(classp);
 
     dc->desc = "NPCM7xx SD/eMMC Host Controller";
     dc->realize = npcm7xx_sdhci_realize;
-    device_class_set_legacy_reset(dc, npcm7xx_sdhci_reset);
+    rc->phases.hold = npcm7xx_sdhci_reset_hold;
     dc->vmsd = &vmstate_npcm7xx_sdhci;
 }
 

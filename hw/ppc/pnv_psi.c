@@ -32,6 +32,7 @@
 #include "hw/ppc/pnv.h"
 #include "hw/ppc/pnv_xscom.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "hw/ppc/pnv_psi.h"
 
 #include <libfdt.h>
@@ -446,9 +447,9 @@ static const MemoryRegionOps pnv_psi_xscom_ops = {
     }
 };
 
-static void pnv_psi_reset(DeviceState *dev)
+static void pnv_psi_reset_hold(Object *obj, ResetType type)
 {
-    PnvPsi *psi = PNV_PSI(dev);
+    PnvPsi *psi = PNV_PSI(obj);
 
     memset(psi->regs, 0x0, sizeof(psi->regs));
 
@@ -839,11 +840,15 @@ static void pnv_psi_power9_set_irq(void *opaque, int irq, int state)
     qemu_set_irq(psi->qirqs[irq], state);
 }
 
-static void pnv_psi_power9_reset(DeviceState *dev)
-{
-    Pnv9Psi *psi = PNV9_PSI(dev);
+static ResettablePhases pnv_psi_power9_parent_phases;
 
-    pnv_psi_reset(dev);
+static void pnv_psi_power9_reset_hold(Object *obj, ResetType type)
+{
+    Pnv9Psi *psi = PNV9_PSI(obj);
+
+    if (pnv_psi_power9_parent_phases.hold) {
+        pnv_psi_power9_parent_phases.hold(obj, type);
+    }
 
     if (memory_region_is_mapped(&psi->source.esb_mmio)) {
         memory_region_del_subregion(get_system_memory(), &psi->source.esb_mmio);
@@ -899,9 +904,12 @@ static void pnv_psi_power9_class_init(ObjectClass *klass, const void *data)
     XiveNotifierClass *xfc = XIVE_NOTIFIER_CLASS(klass);
     static const char compat[] = "ibm,power9-psihb-x\0ibm,psihb-x";
 
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
+
     dc->desc    = "PowerNV PSI Controller POWER9";
     dc->realize = pnv_psi_power9_realize;
-    device_class_set_legacy_reset(dc, pnv_psi_power9_reset);
+    resettable_class_set_parent_phases(rc, NULL, pnv_psi_power9_reset_hold,
+                                       NULL, &pnv_psi_power9_parent_phases);
 
     ppc->xscom_pcba = PNV9_XSCOM_PSIHB_BASE;
     ppc->xscom_size = PNV9_XSCOM_PSIHB_SIZE;
@@ -983,9 +991,11 @@ static void pnv_psi_class_init(ObjectClass *klass, const void *data)
 
     xdc->dt_xscom = pnv_psi_dt_xscom;
 
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
+
     dc->desc = "PowerNV PSI Controller";
     device_class_set_props(dc, pnv_psi_properties);
-    device_class_set_legacy_reset(dc, pnv_psi_reset);
+    rc->phases.hold = pnv_psi_reset_hold;
     dc->user_creatable = false;
 }
 

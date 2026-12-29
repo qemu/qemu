@@ -410,9 +410,9 @@ static void timer_event1(void *opaque)
     timer_events(tmr, 1);
 }
 
-static void rtmr_reset(DeviceState *dev)
+static void rtmr_hold_reset(Object *obj, ResetType type)
 {
-    RTMRState *tmr = RTMR(dev);
+    RTMRState *tmr = RTMR(obj);
     tmr->tcr[0]   = tmr->tcr[1]   = 0x00;
     tmr->tcsr[0]  = 0x00;
     tmr->tcsr[1]  = 0x10;
@@ -470,9 +470,10 @@ static const Property rtmr_properties[] = {
 static void rtmr_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->vmsd = &vmstate_rtmr;
-    device_class_set_legacy_reset(dc, rtmr_reset);
+    rc->phases.hold = rtmr_hold_reset;
     device_class_set_props(dc, rtmr_properties);
 }
 

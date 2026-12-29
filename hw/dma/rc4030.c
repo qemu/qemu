@@ -23,6 +23,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/units.h"
 #include "hw/core/irq.h"
 #include "hw/mips/mips.h"
@@ -33,8 +34,6 @@
 #include "qemu/timer.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
-#include "system/address-spaces.h"
-#include "system/physmem.h"
 #include "trace.h"
 #include "qom/object.h"
 
@@ -100,6 +99,8 @@ struct rc4030State {
     /* whole DMA memory region, root of DMA address space */
     IOMMUMemoryRegion dma_mr;
     AddressSpace dma_as;
+    AddressSpace physmem_as;
+    MemoryRegion *memory;
 
     MemoryRegion iomem_chipset;
     MemoryRegion iomem_jazzio;
@@ -304,7 +305,8 @@ static void rc4030_write(void *opaque, hwaddr addr, uint64_t data,
         if (s->cache_ltag == 0x80000001 && s->cache_bmask == 0xf0f0f0f) {
             hwaddr dest = s->cache_ptag & ~0x1;
             dest += (s->cache_maint & 0x3) << 3;
-            physical_memory_write(dest, &val, 4);
+            address_space_write(&s->physmem_as, dest, MEMTXATTRS_UNSPECIFIED,
+                                &val, 4);
         }
         break;
     /* Remote Speed Registers */
@@ -503,7 +505,7 @@ static IOMMUTLBEntry rc4030_dma_translate(IOMMUMemoryRegion *iommu, hwaddr addr,
 {
     rc4030State *s = container_of(iommu, rc4030State, dma_mr);
     IOMMUTLBEntry ret = {
-        .target_as = &address_space_memory,
+        .target_as = &s->physmem_as,
         .iova = addr & ~(DMA_PAGESIZE - 1),
         .translated_addr = 0,
         .addr_mask = DMA_PAGESIZE - 1,
@@ -632,23 +634,23 @@ struct rc4030DMAState {
 
 void rc4030_dma_read(void *dma, uint8_t *buf, int len)
 {
-    rc4030_dma s = dma;
+    Rc4030Dma s = dma;
     rc4030_do_dma(s->opaque, s->n, buf, len, false);
 }
 
 void rc4030_dma_write(void *dma, uint8_t *buf, int len)
 {
-    rc4030_dma s = dma;
+    Rc4030Dma s = dma;
     rc4030_do_dma(s->opaque, s->n, buf, len, true);
 }
 
-static rc4030_dma *rc4030_allocate_dmas(void *opaque, int n)
+static Rc4030Dma *rc4030_allocate_dmas(void *opaque, int n)
 {
-    rc4030_dma *s;
+    Rc4030Dma *s;
     struct rc4030DMAState *p;
     int i;
 
-    s = g_new0(rc4030_dma, n);
+    s = g_new0(Rc4030Dma, n);
     p = g_new0(struct rc4030DMAState, n);
     for (i = 0; i < n; i++) {
         p->opaque = opaque;
@@ -679,6 +681,11 @@ static void rc4030_realize(DeviceState *dev, Error **errp)
     rc4030State *s = RC4030(dev);
     Object *o = OBJECT(dev);
 
+    if (!s->memory) {
+        error_setg(errp, "'memory' link not set");
+        return;
+    }
+
     s->periodic_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
                                      rc4030_periodic_timer, s);
 
@@ -691,6 +698,7 @@ static void rc4030_realize(DeviceState *dev, Error **errp)
                              TYPE_RC4030_IOMMU_MEMORY_REGION,
                              o, "rc4030.dma", 4 * GiB);
     address_space_init(&s->dma_as, MEMORY_REGION(&s->dma_mr), "rc4030-dma");
+    address_space_init(&s->physmem_as, s->memory, "rc4030-sysmem");
 }
 
 static void rc4030_unrealize(DeviceState *dev)
@@ -700,14 +708,21 @@ static void rc4030_unrealize(DeviceState *dev)
     timer_free(s->periodic_timer);
 
     address_space_destroy(&s->dma_as);
+    address_space_destroy(&s->physmem_as);
     object_unparent(OBJECT(&s->dma_mr));
 }
+
+static const Property rc4030_properties[] = {
+    DEFINE_PROP_LINK("memory", rc4030State, memory, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
 
 static void rc4030_class_init(ObjectClass *klass, const void *class_data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = rc4030_realize;
+    device_class_set_props(dc, rc4030_properties);
     dc->unrealize = rc4030_unrealize;
     device_class_set_legacy_reset(dc, rc4030_reset);
     dc->vmsd = &vmstate_rc4030;
@@ -743,11 +758,14 @@ static void rc4030_register_types(void)
 
 type_init(rc4030_register_types)
 
-DeviceState *rc4030_init(rc4030_dma **dmas, IOMMUMemoryRegion **dma_mr)
+DeviceState *rc4030_init(MemoryRegion *memory, Rc4030Dma **dmas,
+                         IOMMUMemoryRegion **dma_mr)
 {
     DeviceState *dev;
 
     dev = qdev_new(TYPE_RC4030);
+    object_property_set_link(OBJECT(dev), "memory", OBJECT(memory),
+                             &error_abort);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
 
     *dmas = rc4030_allocate_dmas(dev, 4);

@@ -574,9 +574,9 @@ static void xen_platform_realize(PCIDevice *dev, Error **errp)
     platform_fixed_ioport_init(d);
 }
 
-static void platform_reset(DeviceState *dev)
+static void platform_reset_hold(Object *obj, ResetType type)
 {
-    PCIXenPlatformState *s = XEN_PLATFORM(dev);
+    PCIXenPlatformState *s = XEN_PLATFORM(obj);
 
     platform_fixed_ioport_reset(s);
 }
@@ -585,6 +585,7 @@ static void xen_platform_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = xen_platform_realize;
     k->vendor_id = PCI_VENDOR_ID_XEN;
@@ -595,7 +596,7 @@ static void xen_platform_class_init(ObjectClass *klass, const void *data)
     k->revision = 1;
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     dc->desc = "XEN platform pci device";
-    device_class_set_legacy_reset(dc, platform_reset);
+    rc->phases.hold = platform_reset_hold;
     dc->vmsd = &vmstate_xen_platform;
 }
 

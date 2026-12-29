@@ -16,6 +16,7 @@
 #include "qemu/osdep.h"
 
 #include "hw/core/irq.h"
+#include "hw/core/resettable.h"
 #include "hw/pci/pci_device.h"
 #include "hw/scsi/scsi.h"
 #include "lsi_scsi.h"
@@ -150,6 +151,7 @@ struct LSIState {
     MemoryRegion io_io;
     AddressSpace pci_io_as;
     QEMUTimer *scripts_timer;
+    QEMUTimer *gp_timer;
 
     int carry; /* ??? Should this be in a visible register somewhere?  */
     int status;
@@ -209,6 +211,7 @@ struct LSIState {
     uint8_t stest3;
     uint8_t sidl;
     uint8_t stime0;
+    uint8_t stime1;
     uint8_t respid0;
     uint8_t respid1;
     uint32_t mmrs;
@@ -270,9 +273,14 @@ static lsi_request *get_pending_req(LSIState *s)
     return NULL;
 }
 
-static void lsi_soft_reset(LSIState *s)
+/*
+ * Reset the controller's own operating registers and sequencer state to
+ * their defaults without touching PCI configuration space, the SCSI bus,
+ * or attached SCSI devices. Shared by device reset (lsi_soft_reset) and
+ * the ISTAT0.SRST software reset (lsi_istat_srst).
+ */
+static void lsi_reset_operating_registers(LSIState *s)
 {
-    trace_lsi_reset();
     s->carry = 0;
 
     s->msg_action = LSI_MSG_ACTION_COMMAND;
@@ -322,6 +330,7 @@ static void lsi_soft_reset(LSIState *s)
     s->stest3 = 0;
     s->sidl = 0;
     s->stime0 = 0;
+    s->stime1 = 0;
     s->respid0 = 0x80;
     s->respid1 = 0;
     s->mmrs = 0;
@@ -339,9 +348,16 @@ static void lsi_soft_reset(LSIState *s)
     s->sbc = 0;
     s->csbc = 0;
     s->sbr = 0;
+    timer_del(s->scripts_timer);
+    timer_del(s->gp_timer);
+}
+
+static void lsi_soft_reset(LSIState *s)
+{
+    trace_lsi_reset();
+    lsi_reset_operating_registers(s);
     assert(QTAILQ_EMPTY(&s->queue));
     assert(!s->current);
-    timer_del(s->scripts_timer);
 }
 
 static int lsi_dma_40bit(LSIState *s)
@@ -544,6 +560,19 @@ static void lsi_bad_selection(LSIState *s, uint32_t id)
     lsi_disconnect(s);
 }
 
+/*
+ * This model has no DMA FIFO, so keep DFIFO and CTEST5[1:0] equal to the
+ * low 10 bits of DBC whenever a guest can observe them. Per the LSI53C895A
+ * Technical Manual (DFIFO 0x20), "(DFIFO - DBC) & 0x3ff" reports residual
+ * bytes remaining in the DMA FIFO; keeping them synchronized ensures a
+ * phase-mismatch handler never reads stale bytes from an earlier transfer.
+ */
+static void lsi_sync_dfifo(LSIState *s)
+{
+    s->dfifo = s->dbc & 0xff;
+    s->ctest5 = (s->ctest5 & 0xfc) | ((s->dbc >> 8) & 3);
+}
+
 /* Initiate a SCSI layer data transfer.  */
 static void lsi_do_dma(LSIState *s, int out)
 {
@@ -581,6 +610,7 @@ static void lsi_do_dma(LSIState *s, int out)
     s->csbc += count;
     s->dnad += count;
     s->dbc -= count;
+    lsi_sync_dfifo(s);
     if (p->dma_buf == NULL) {
         p->dma_buf = scsi_req_get_buf(req);
     }
@@ -1211,6 +1241,7 @@ again:
             s->dsp += 4;
             s->ia = s->dsp - 12;
         }
+        lsi_sync_dfifo(s);
         if ((s->sstat1 & PHASE_MASK) != ((insn >> 24) & 7)) {
             trace_lsi_execute_script_blockmove_badphase(
                     scsi_phase_name(s->sstat1),
@@ -1249,8 +1280,7 @@ again:
             qemu_log_mask(LOG_UNIMP, "lsi_scsi: Unimplemented phase %s\n",
                           scsi_phase_name(s->sstat1));
         }
-        s->dfifo = s->dbc & 0xff;
-        s->ctest5 = (s->ctest5 & 0xfc) | ((s->dbc >> 8) & 3);
+        lsi_sync_dfifo(s);
         s->sbc = s->dbc;
         s->rbc -= s->dbc;
         s->ua = addr + s->dbc;
@@ -1273,6 +1303,11 @@ again:
             s->dnad = addr;
             switch (opcode) {
             case 0: /* Select */
+                if (s->sist1 & LSI_SIST1_STO) {
+                    trace_lsi_execute_script_select_delayed_sto(id);
+                    lsi_stop_script(s);
+                    break;
+                }
                 s->sdid = id;
                 if (s->scntl1 & LSI_SCNTL1_CON) {
                     trace_lsi_execute_script_io_alreadyreselected();
@@ -1616,8 +1651,8 @@ static uint8_t lsi_reg_readb(LSIState *s, int offset)
     case 0x07: /* GPREG0 */
         ret = 0x7f;
         break;
-    case 0x08: /* Revision ID */
-        ret = 0x00;
+    case 0x08: /* SFBR */
+        ret = s->sfbr;
         break;
     case 0x09: /* SOCL */
         ret = s->socl;
@@ -1732,6 +1767,9 @@ static uint8_t lsi_reg_readb(LSIState *s, int offset)
     case 0x48: /* STIME0 */
         ret = s->stime0;
         break;
+    case 0x49: /* STIME1 */
+        ret = s->stime1;
+        break;
     case 0x4a: /* RESPID0 */
         ret = s->respid0;
         break;
@@ -1814,6 +1852,87 @@ static uint8_t lsi_reg_readb(LSIState *s, int offset)
     return ret;
 }
 
+/*
+ * Cancel every active or queued request tracked by this controller without
+ * resetting any child SCSI device (no UNIT ATTENTION, no tape rewind).
+ * scsi_req_cancel() normally invokes lsi_request_cancelled() ->
+ * lsi_request_orphan(); the fallback ensures an unqueued request is still
+ * unlinked so the queue always drains.
+ */
+static void lsi_cancel_all_requests(LSIState *s)
+{
+    lsi_request *p;
+
+    p = s->current;
+    if (p) {
+        scsi_req_cancel(p->req);
+        if (s->current == p) {
+            lsi_request_orphan(s, p);
+        }
+    }
+    while ((p = QTAILQ_FIRST(&s->queue)) != NULL) {
+        scsi_req_cancel(p->req);
+        if (QTAILQ_FIRST(&s->queue) == p) {
+            lsi_request_orphan(s, p);
+        }
+    }
+}
+
+/*
+ * ISTAT0.SRST: software reset of the LSI53C895A controller only.
+ *
+ * Per the LSI53C895A PCI-Ultra2 SCSI I/O Processor Technical Manual v2.2
+ * (April 2001, Chapter 4, ISTAT 0x14 bit 6 SRST, p. 4-49), setting SRST
+ * resets the controller's operating registers and deasserts SCSI signals
+ * without asserting SCSI RST/ or resetting PCI configuration space, and
+ * per DCNTL (0x3b bit 0 COM), DCNTL.COM is preserved across software
+ * reset.
+ *
+ * Unlike real hardware (where SRST is not self-clearing and must be
+ * cleared by software), SRST remains self-clearing here as a deliberate
+ * backward-compatibility deviation for existing SeaBIOS firmware whose
+ * init_lsi_scsi() writes SRST without a follow-up 0 write.
+ */
+static void lsi_istat_srst(LSIState *s, uint8_t val, uint8_t prev_istat0)
+{
+    uint8_t keep_com = s->dcntl & LSI_DCNTL_COM;
+    int had_current = s->current != NULL;
+    int queued = 0;
+    lsi_request *p;
+
+    QTAILQ_FOREACH(p, &s->queue, next) {
+        queued++;
+    }
+    trace_lsi_istat_srst(val, prev_istat0, had_current, queued);
+
+    lsi_cancel_all_requests(s);
+    lsi_reset_operating_registers(s);
+    s->dcntl = keep_com;
+    s->istat0 = 0;
+    lsi_update_irq(s);
+}
+
+/*
+ * General-purpose timer period from STIME1 (0x49): bits 3:0 select
+ * 100 us << (GEN - 1) per the 80 MHz clock table in the LSI53C895A
+ * Technical Manual v2.2 (Chapter 4, STIME0/STIME1, pp. 4-86..4-87),
+ * scaled by 16 when GENSF (bit 5, 0x20) is set.
+ */
+#define LSI_STIME1_GEN_MASK     0x0f
+#define LSI_STIME1_GENSF        0x20
+#define LSI_GP_TIMER_BASE_US    100
+
+static int64_t lsi_gp_timer_period_us(uint8_t stime1)
+{
+    int64_t period = (int64_t)LSI_GP_TIMER_BASE_US
+                     << ((stime1 & LSI_STIME1_GEN_MASK) - 1);
+
+    if (stime1 & LSI_STIME1_GENSF) {
+        period *= 16;
+    }
+    return period;
+}
+
 static void lsi_reg_writeb(LSIState *s, int offset, uint8_t val)
 {
 #define CASE_SET_REG24(name, addr) \
@@ -1826,6 +1945,8 @@ static void lsi_reg_writeb(LSIState *s, int offset, uint8_t val)
     case addr + 1: s->name &= 0xffff00ff; s->name |= val << 8;  break; \
     case addr + 2: s->name &= 0xff00ffff; s->name |= val << 16; break; \
     case addr + 3: s->name &= 0x00ffffff; s->name |= val << 24; break;
+
+    uint8_t prev_istat0;
 
     trace_lsi_reg_write(offset < ARRAY_SIZE(names) ? names[offset] : "???",
                         offset, val);
@@ -1889,9 +2010,10 @@ static void lsi_reg_writeb(LSIState *s, int offset, uint8_t val)
         return;
     CASE_SET_REG32(dsa, 0x10)
     case 0x14: /* ISTAT0 */
+        prev_istat0 = s->istat0;
         s->istat0 = (s->istat0 & 0x0f) | (val & 0xf0);
         if (val & LSI_ISTAT0_SRST) {
-            device_cold_reset(DEVICE(s));
+            lsi_istat_srst(s, val, prev_istat0);
             return;
         }
         if (val & LSI_ISTAT0_ABRT) {
@@ -1998,12 +2120,14 @@ static void lsi_reg_writeb(LSIState *s, int offset, uint8_t val)
         s->stime0 = val;
         break;
     case 0x49: /* STIME1 */
-        if (val & 0xf) {
-            qemu_log_mask(LOG_UNIMP,
-                          "lsi_scsi: General purpose timer not implemented\n");
-            /* ??? Raising the interrupt immediately seems to be sufficient
-               to keep the FreeBSD driver happy.  */
-            lsi_script_scsi_interrupt(s, 0, LSI_SIST1_GEN);
+        s->stime1 = val;
+        timer_del(s->gp_timer);
+        if (val & LSI_STIME1_GEN_MASK) {
+            int64_t period_us = lsi_gp_timer_period_us(val);
+
+            trace_lsi_gp_timer(val, period_us);
+            timer_mod(s->gp_timer,
+                      qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + period_us);
         }
         break;
     case 0x4a: /* RESPID0 */
@@ -2136,9 +2260,9 @@ static const MemoryRegionOps lsi_io_ops = {
     },
 };
 
-static void lsi_scsi_reset(DeviceState *dev)
+static void lsi_scsi_reset_hold(Object *obj, ResetType type)
 {
-    LSIState *s = LSI53C895A(dev);
+    LSIState *s = LSI53C895A(obj);
 
     lsi_soft_reset(s);
 }
@@ -2169,6 +2293,25 @@ static int lsi_post_load(void *opaque, int version_id)
     }
     return 0;
 }
+
+static bool lsi_gp_timer_needed(void *opaque)
+{
+    LSIState *s = opaque;
+
+    return s->stime1 != 0;
+}
+
+static const VMStateDescription vmstate_lsi_gp_timer = {
+    .name = "lsiscsi/gp_timer",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = lsi_gp_timer_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT8(stime1, LSIState),
+        VMSTATE_TIMER_PTR(gp_timer, LSIState),
+        VMSTATE_END_OF_LIST()
+    }
+};
 
 static const VMStateDescription vmstate_lsi_scsi = {
     .name = "lsiscsi",
@@ -2251,6 +2394,10 @@ static const VMStateDescription vmstate_lsi_scsi = {
 
         VMSTATE_BUFFER_UNSAFE(script_ram, LSIState, 0, 8192),
         VMSTATE_END_OF_LIST()
+    },
+    .subsections = (const VMStateDescription * const []) {
+        &vmstate_lsi_gp_timer,
+        NULL
     }
 };
 
@@ -2274,6 +2421,14 @@ static void scripts_timer_cb(void *opaque)
     lsi_execute_script(s);
 }
 
+static void lsi_gp_timer_cb(void *opaque)
+{
+    LSIState *s = opaque;
+
+    trace_lsi_gp_timer_expired();
+    lsi_script_scsi_interrupt(s, 0, LSI_SIST1_GEN);
+}
+
 static void lsi_scsi_realize(PCIDevice *dev, Error **errp)
 {
     LSIState *s = LSI53C895A(dev);
@@ -2294,6 +2449,7 @@ static void lsi_scsi_realize(PCIDevice *dev, Error **errp)
     memory_region_init_io(&s->io_io, OBJECT(s), &lsi_io_ops, s,
                           "lsi-io", 256);
     s->scripts_timer = timer_new_us(QEMU_CLOCK_VIRTUAL, scripts_timer_cb, s);
+    s->gp_timer = timer_new_us(QEMU_CLOCK_VIRTUAL, lsi_gp_timer_cb, s);
 
     /*
      * Since we use the address-space API to interact with ram_io, disable the
@@ -2319,12 +2475,14 @@ static void lsi_scsi_exit(PCIDevice *dev)
 
     address_space_destroy(&s->pci_io_as);
     timer_free(s->scripts_timer);
+    timer_free(s->gp_timer);
 }
 
 static void lsi_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     k->realize = lsi_scsi_realize;
     k->exit = lsi_scsi_exit;
@@ -2332,7 +2490,7 @@ static void lsi_class_init(ObjectClass *klass, const void *data)
     k->device_id = PCI_DEVICE_ID_LSI_53C895A;
     k->class_id = PCI_CLASS_STORAGE_SCSI;
     k->subsystem_id = 0x1000;
-    device_class_set_legacy_reset(dc, lsi_scsi_reset);
+    rc->phases.hold = lsi_scsi_reset_hold;
     dc->vmsd = &vmstate_lsi_scsi;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
 }

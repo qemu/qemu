@@ -221,9 +221,17 @@ typedef void (*read_page_mem_fn)(const AspeedSMCTestData *data,
 static void write_page_mem(const AspeedSMCTestData *data, uint32_t addr,
                            uint32_t write_value)
 {
-    spi_ctrl_setmode(data, CTRL_WRITEMODE, PP);
-
+    /*
+     * Direct mode (AHB) writes deassert CS after each PP,
+     * which clears WEL. Re-send WREN before each PP
+     */
     for (int i = 0; i < FLASH_PAGE_SIZE / 4; i++) {
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, WREN);
+        spi_ctrl_stop_user(data);
+
+        spi_ctrl_setmode(data, CTRL_WRITEMODE, PP);
+
         flash_writel(data, addr + i * 4, write_value);
     }
 }
@@ -261,6 +269,7 @@ void aspeed_smc_test_erase_sector(const void *data)
 {
     const AspeedSMCTestData *test_data = (const AspeedSMCTestData *)data;
     uint32_t some_page_addr = test_data->page_addr;
+    uint32_t next_sector_addr = some_page_addr + 65536;
     uint32_t page[FLASH_PAGE_SIZE / 4];
     int i;
 
@@ -293,11 +302,19 @@ void aspeed_smc_test_erase_sector(const void *data)
         g_assert_cmphex(page[i], ==, some_page_addr + i * 4);
     }
 
+    /* Mark the first byte outside the sector to check that it is preserved */
+    spi_ctrl_start_user(test_data);
+    flash_writeb(test_data, 0, WREN);
+    flash_writeb(test_data, 0, PP);
+    flash_writel(test_data, 0, make_be32(next_sector_addr));
+    flash_writeb(test_data, 0, 0);
+    spi_ctrl_stop_user(test_data);
+
     spi_ctrl_start_user(test_data);
     flash_writeb(test_data, 0, WREN);
     flash_writeb(test_data, 0, EN_4BYTE_ADDR);
     flash_writeb(test_data, 0, ERASE_SECTOR);
-    flash_writel(test_data, 0, make_be32(some_page_addr));
+    flash_writel(test_data, 0, make_be32(some_page_addr + 1));
     spi_ctrl_stop_user(test_data);
 
     /* Check the page is erased */
@@ -305,6 +322,9 @@ void aspeed_smc_test_erase_sector(const void *data)
     for (i = 0; i < FLASH_PAGE_SIZE / 4; i++) {
         g_assert_cmphex(page[i], ==, 0xffffffff);
     }
+
+    read_page(test_data, next_sector_addr, page);
+    g_assert_cmphex(page[0], ==, 0x00ffffff);
 
     flash_reset(test_data);
 }
@@ -364,6 +384,7 @@ static void test_write_page(const AspeedSMCTestData *test_data,
 {
     uint32_t my_page_addr = test_data->page_addr;
     uint32_t some_page_addr = my_page_addr + FLASH_PAGE_SIZE;
+    uint32_t start_addr = my_page_addr + FLASH_PAGE_SIZE - 4;
     uint32_t page[FLASH_PAGE_SIZE / 4];
     int i;
 
@@ -373,10 +394,11 @@ static void test_write_page(const AspeedSMCTestData *test_data,
     flash_writeb(test_data, 0, EN_4BYTE_ADDR);
     flash_writeb(test_data, 0, WREN);
     flash_writeb(test_data, 0, PP);
-    flash_writel(test_data, 0, make_be32(my_page_addr));
+    flash_writel(test_data, 0, make_be32(start_addr));
 
-    /* Fill the page with its own addresses */
-    for (i = 0; i < FLASH_PAGE_SIZE / 4; i++) {
+    /* Fill the page with its own addresses, wrapping at the page boundary */
+    flash_writel(test_data, 0, make_be32(start_addr));
+    for (i = 0; i < FLASH_PAGE_SIZE / 4 - 1; i++) {
         flash_writel(test_data, 0, make_be32(my_page_addr + i * 4));
     }
     spi_ctrl_stop_user(test_data);
@@ -399,6 +421,107 @@ static void test_write_page(const AspeedSMCTestData *test_data,
 void aspeed_smc_test_write_page(const void *data)
 {
     test_write_page(data, read_page);
+}
+
+static void flash_write_addr(const AspeedSMCTestData *data, uint32_t addr,
+                             unsigned int addr_len)
+{
+    for (int i = addr_len - 1; i >= 0; i--) {
+        flash_writeb(data, 0, addr >> (i * 8));
+    }
+}
+
+void aspeed_smc_test_page_program(const AspeedSMCTestData *data,
+                                 uint32_t page_size, unsigned int addr_len)
+{
+    uint32_t offsets[] = { 0, page_size - 1 };
+
+    spi_conf(data, 1 << (CONF_ENABLE_W0 + data->cs));
+    if (addr_len == 4) {
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, EN_4BYTE_ADDR);
+        spi_ctrl_stop_user(data);
+    }
+
+    for (int test = 0; test < ARRAY_SIZE(offsets); test++) {
+        uint32_t addr = data->page_addr + test * page_size * 3;
+
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, WREN);
+        spi_ctrl_stop_user(data);
+
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, PP);
+        flash_write_addr(data, addr + offsets[test], addr_len);
+        for (uint32_t i = 0; i < page_size; i++) {
+            uint32_t offset = (offsets[test] + i) % page_size;
+
+            flash_writeb(data, 0, 0xa5 ^ offset);
+        }
+        if (page_size == 1) {
+            /* Extra bytes must not modify the byte or its neighbours */
+            flash_writeb(data, 0, 0);
+            flash_writeb(data, 0, 0);
+        }
+        spi_ctrl_stop_user(data);
+
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, READ);
+        flash_write_addr(data, addr, addr_len);
+        for (uint32_t i = 0; i < page_size; i++) {
+            g_assert_cmphex(flash_readb(data, 0), ==, (uint8_t)(0xa5 ^ i));
+        }
+        for (uint32_t i = 0; i < page_size; i++) {
+            g_assert_cmphex(flash_readb(data, 0), ==, 0xff);
+        }
+        spi_ctrl_stop_user(data);
+
+        if (addr_len == 4 && addr >= 0x1000000) {
+            /* Catch truncation to a 24-bit address */
+            spi_ctrl_start_user(data);
+            flash_writeb(data, 0, READ);
+            flash_write_addr(data, addr & 0xffffff, addr_len);
+            for (uint32_t i = 0; i < page_size; i++) {
+                g_assert_cmphex(flash_readb(data, 0), ==, 0xff);
+            }
+            spi_ctrl_stop_user(data);
+        }
+    }
+}
+
+void aspeed_smc_test_aai_program(const AspeedSMCTestData *data)
+{
+    const uint8_t expected[] = { 0xff, 0x12, 0x34, 0x56, 0x78, 0xff };
+    uint32_t addr = data->page_addr + 0xfe;
+
+    spi_conf(data, 1 << (CONF_ENABLE_W0 + data->cs));
+
+    spi_ctrl_start_user(data);
+    flash_writeb(data, 0, WREN);
+    spi_ctrl_stop_user(data);
+
+    for (int word = 0; word < 2; word++) {
+        spi_ctrl_start_user(data);
+        flash_writeb(data, 0, AAI_WP);
+        if (word == 0) {
+            flash_write_addr(data, addr, 3);
+        }
+        flash_writeb(data, 0, expected[1 + word * 2]);
+        flash_writeb(data, 0, expected[2 + word * 2]);
+        spi_ctrl_stop_user(data);
+    }
+
+    spi_ctrl_start_user(data);
+    flash_writeb(data, 0, WRDI);
+    spi_ctrl_stop_user(data);
+
+    spi_ctrl_start_user(data);
+    flash_writeb(data, 0, READ);
+    flash_write_addr(data, addr - 1, 3);
+    for (int i = 0; i < ARRAY_SIZE(expected); i++) {
+        g_assert_cmphex(flash_readb(data, 0), ==, expected[i]);
+    }
+    spi_ctrl_stop_user(data);
 }
 
 static void test_read_page_mem(const AspeedSMCTestData *test_data,
@@ -465,13 +588,17 @@ void aspeed_smc_test_write_page_mem(const void *data)
     spi_conf(test_data, 1 << (CONF_ENABLE_W0 + test_data->cs));
     spi_ctrl_start_user(test_data);
     flash_writeb(test_data, 0, EN_4BYTE_ADDR);
-    flash_writeb(test_data, 0, WREN);
     spi_ctrl_stop_user(test_data);
 
-    /* move out USER mode to use direct writes to the AHB bus */
-    spi_ctrl_setmode(test_data, CTRL_WRITEMODE, PP);
-
     for (i = 0; i < FLASH_PAGE_SIZE / 4; i++) {
+        /* Send WREN before each PP as WEL is cleared */
+        spi_ctrl_start_user(test_data);
+        flash_writeb(test_data, 0, WREN);
+        spi_ctrl_stop_user(test_data);
+
+        /* Switch to direct mode to execute PP */
+        spi_ctrl_setmode(test_data, CTRL_WRITEMODE, PP);
+
         flash_writel(test_data, my_page_addr + i * 4,
                make_be32(my_page_addr + i * 4));
     }

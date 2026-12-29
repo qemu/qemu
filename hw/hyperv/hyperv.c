@@ -131,9 +131,9 @@ static void synic_realize(DeviceState *dev, Error **errp)
     g_free(eventp_name);
 }
 
-static void synic_reset(DeviceState *dev)
+static void synic_reset_hold(Object *obj, ResetType type)
 {
-    SynICState *synic = SYNIC(dev);
+    SynICState *synic = SYNIC(obj);
     memset(synic->msg_page, 0, sizeof(*synic->msg_page));
     memset(synic->event_page, 0, sizeof(*synic->event_page));
     synic_update(synic, false, 0, 0);
@@ -145,7 +145,7 @@ static void synic_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = synic_realize;
-    device_class_set_legacy_reset(dc, synic_reset);
+    RESETTABLE_CLASS(klass)->phases.hold = synic_reset_hold;
     dc->user_creatable = false;
 }
 

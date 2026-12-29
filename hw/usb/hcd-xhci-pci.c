@@ -97,9 +97,9 @@ static bool xhci_pci_intr_mapping_conditional(XHCIState *xhci)
     return msix_enabled(pci_dev) || msi_enabled(pci_dev);
 }
 
-static void xhci_pci_reset(DeviceState *dev)
+static void xhci_pci_reset_hold(Object *obj, ResetType type)
 {
-    XHCIPciState *s = XHCI_PCI(dev);
+    XHCIPciState *s = XHCI_PCI(obj);
 
     device_cold_reset(DEVICE(&s->xhci));
 }
@@ -245,8 +245,9 @@ static void xhci_class_init(ObjectClass *klass, const void *data)
 {
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, xhci_pci_reset);
+    rc->phases.hold = xhci_pci_reset_hold;
     dc->vmsd    = &vmstate_xhci_pci;
     set_bit(DEVICE_CATEGORY_USB, dc->categories);
     k->realize      = usb_xhci_pci_realize;

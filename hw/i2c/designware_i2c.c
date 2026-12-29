@@ -192,7 +192,12 @@ static uint64_t dw_ic_data_cmd_reg_post_read(RegisterInfo *reg, uint64_t value)
         dw_i2c_update_irq(s);
     }
 
-    return fifo8_pop(&s->rx_fifo);
+    value = fifo8_pop(&s->rx_fifo);
+    if (fifo8_is_empty(&s->rx_fifo)) {
+        s->regs[R_DW_IC_STATUS] &= ~R_DW_IC_STATUS_RFNE_MASK;
+    }
+
+    return value;
 }
 
 static uint64_t dw_ic_clr_intr_reg_post_read(RegisterInfo *reg, uint64_t value)
@@ -299,6 +304,7 @@ static void dw_i2c_reset_to_idle(DesignWareI2CState *s)
     s->regs[R_DW_IC_RAW_INTR_STAT] &= ~DW_IC_INTR_RX_OVER_MASK;
     s->regs[R_DW_IC_RXFLR] = 0;
     fifo8_reset(&s->rx_fifo);
+    s->regs[R_DW_IC_STATUS] &= ~R_DW_IC_STATUS_RFNE_MASK;
     s->regs[R_DW_IC_STATUS] &= ~R_DW_IC_STATUS_ACTIVITY_MASK;
     s->status = DW_I2C_STATUS_IDLE;
     dw_i2c_update_irq(s);
@@ -383,6 +389,7 @@ static void dw_ic_data_cmd_reg_post_write(RegisterInfo *reg, uint64_t value)
         if (!fifo8_is_full(&s->rx_fifo)) {
             fifo8_push(&s->rx_fifo, i2c_recv(s->bus));
             s->regs[R_DW_IC_RXFLR]++;
+            s->regs[R_DW_IC_STATUS] |= R_DW_IC_STATUS_RFNE_MASK;
         } else {
             s->regs[R_DW_IC_RAW_INTR_STAT] |= DW_IC_INTR_RX_OVER_MASK;
             dw_i2c_update_irq(s);
@@ -697,7 +704,7 @@ static void designware_i2c_instance_init(Object *obj)
 
     fifo8_create(&s->rx_fifo, DESIGNWARE_I2C_RX_FIFO_SIZE);
 
-    s->bus = i2c_init_bus(DEVICE(s), "i2c-bus");
+    s->bus = i2c_init_bus(DEVICE(s), NULL);
 
     memory_region_init(&s->iomem, obj, TYPE_DESIGNWARE_I2C, 4 * KiB);
     reg_array = register_init_block32(DEVICE(obj), designware_i2c_regs_info,

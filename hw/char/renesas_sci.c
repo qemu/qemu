@@ -245,9 +245,9 @@ static const MemoryRegionOps sci_ops = {
     .valid.max_access_size = 1,
 };
 
-static void rsci_reset(DeviceState *dev)
+static void rsci_reset_hold(Object *obj, ResetType type)
 {
-    RSCIState *sci = RSCI(dev);
+    RSCIState *sci = RSCI(obj);
     sci->smr = sci->scr = 0x00;
     sci->brr = 0xff;
     sci->tdr = 0xff;
@@ -327,10 +327,11 @@ static const Property rsci_properties[] = {
 static void rsci_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = rsci_realize;
     dc->vmsd = &vmstate_rsci;
-    device_class_set_legacy_reset(dc, rsci_reset);
+    rc->phases.hold = rsci_reset_hold;
     device_class_set_props(dc, rsci_properties);
 }
 

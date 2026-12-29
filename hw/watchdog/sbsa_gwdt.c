@@ -214,10 +214,8 @@ static void sbsa_gwdt_write(void *opaque, hwaddr offset, uint64_t data,
     }
 }
 
-static void wdt_sbsa_gwdt_reset(DeviceState *dev)
+static void sbsa_gwdt_do_reset(SBSA_GWDTState *s)
 {
-    SBSA_GWDTState *s = SBSA_GWDT(dev);
-
     trace_sbsa_gwdt_reset();
     timer_del(s->timer);
 
@@ -227,6 +225,11 @@ static void wdt_sbsa_gwdt_reset(DeviceState *dev)
     s->worl = 0;
     s->woru = 0;
     s->id = SBSA_GWDT_ID;
+}
+
+static void wdt_sbsa_gwdt_reset_hold(Object *obj, ResetType type)
+{
+    sbsa_gwdt_do_reset(SBSA_GWDT(obj));
 }
 
 static void sbsa_gwdt_timer_sysinterrupt(void *opaque)
@@ -254,7 +257,7 @@ static void sbsa_gwdt_timer_sysinterrupt(void *opaque)
         case WATCHDOG_ACTION_PAUSE:
             break;
         default:
-            wdt_sbsa_gwdt_reset(DEVICE(s));
+            sbsa_gwdt_do_reset(s);
         }
         watchdog_perform_action();
     }
@@ -323,9 +326,10 @@ static const Property wdt_sbsa_gwdt_props[] = {
 static void wdt_sbsa_gwdt_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = wdt_sbsa_gwdt_realize;
-    device_class_set_legacy_reset(dc, wdt_sbsa_gwdt_reset);
+    rc->phases.hold = wdt_sbsa_gwdt_reset_hold;
     dc->hotpluggable = false;
     /* requires machine-specific wiring (MMIO/IRQ/FDT) at plug time */
     dc->user_creatable = true;

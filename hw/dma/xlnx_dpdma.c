@@ -23,6 +23,8 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/cutils.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
@@ -576,6 +578,25 @@ static void xlnx_dpdma_init(Object *obj)
     sysbus_init_irq(sbd, &s->irq);
 }
 
+static void xlnx_dpdma_realize(DeviceState *dev, Error **errp)
+{
+    XlnxDPDMAState *s = XLNX_DPDMA(dev);
+
+    if (!s->dma_axi_mr) {
+        error_setg(errp, "'dma-axi' link not set");
+        return;
+    }
+
+    address_space_init(&s->dma_axi_as, s->dma_axi_mr, "xlnx-dpdma-axi");
+}
+
+static void xlnx_dpdma_unrealize(DeviceState *dev)
+{
+    XlnxDPDMAState *s = XLNX_DPDMA(dev);
+
+    address_space_destroy(&s->dma_axi_as);
+}
+
 static void xlnx_dpdma_reset(DeviceState *dev)
 {
     XlnxDPDMAState *s = XLNX_DPDMA(dev);
@@ -594,10 +615,18 @@ static void xlnx_dpdma_reset(DeviceState *dev)
     }
 }
 
+static const Property xlnx_dpdma_properties[] = {
+    DEFINE_PROP_LINK("dma-axi", XlnxDPDMAState, dma_axi_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
+
 static void xlnx_dpdma_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
 
+    dc->realize = xlnx_dpdma_realize;
+    device_class_set_props(dc, xlnx_dpdma_properties);
+    dc->unrealize = xlnx_dpdma_unrealize;
     dc->vmsd = &vmstate_xlnx_dpdma;
     device_class_set_legacy_reset(dc, xlnx_dpdma_reset);
 }
@@ -619,7 +648,7 @@ static MemTxResult xlnx_dpdma_read_descriptor(XlnxDPDMAState *s,
                                               uint64_t desc_addr,
                                               DPDMADescriptor *desc)
 {
-    MemTxResult res = dma_memory_read(&address_space_memory, desc_addr,
+    MemTxResult res = dma_memory_read(&s->dma_axi_as, desc_addr,
                                       desc, sizeof(DPDMADescriptor),
                                       MEMTXATTRS_UNSPECIFIED);
     if (res) {
@@ -647,7 +676,8 @@ static MemTxResult xlnx_dpdma_read_descriptor(XlnxDPDMAState *s,
     return res;
 }
 
-static MemTxResult xlnx_dpdma_write_descriptor(uint64_t desc_addr,
+static MemTxResult xlnx_dpdma_write_descriptor(XlnxDPDMAState *s,
+                                               uint64_t desc_addr,
                                                DPDMADescriptor *desc)
 {
     DPDMADescriptor tmp_desc = *desc;
@@ -670,7 +700,7 @@ static MemTxResult xlnx_dpdma_write_descriptor(uint64_t desc_addr,
     tmp_desc.source_address5 = cpu_to_le32(tmp_desc.source_address5);
     tmp_desc.crc = cpu_to_le32(tmp_desc.crc);
 
-    return dma_memory_write(&address_space_memory, desc_addr, &tmp_desc,
+    return dma_memory_write(&s->dma_axi_as, desc_addr, &tmp_desc,
                             sizeof(DPDMADescriptor), MEMTXATTRS_UNSPECIFIED);
 }
 
@@ -772,7 +802,7 @@ size_t xlnx_dpdma_start_operation(XlnxDPDMAState *s, uint8_t channel,
             if (xlnx_dpdma_desc_is_contiguous(&desc)) {
                 source_addr[0] = xlnx_dpdma_desc_get_source_address(&desc, 0);
                 while (transfer_len != 0) {
-                    if (dma_memory_read(&address_space_memory,
+                    if (dma_memory_read(&s->dma_axi_as,
                                         source_addr[0],
                                         &s->data[channel][ptr],
                                         line_size,
@@ -801,7 +831,7 @@ size_t xlnx_dpdma_start_operation(XlnxDPDMAState *s, uint8_t channel,
                     size_t fragment_len = DPDMA_FRAG_MAX_SZ
                                     - (source_addr[frag] % DPDMA_FRAG_MAX_SZ);
 
-                    if (dma_memory_read(&address_space_memory,
+                    if (dma_memory_read(&s->dma_axi_as,
                                         source_addr[frag],
                                         &(s->data[channel][ptr]),
                                         fragment_len,
@@ -823,7 +853,7 @@ size_t xlnx_dpdma_start_operation(XlnxDPDMAState *s, uint8_t channel,
             /* The descriptor need to be updated when it's completed. */
             DPRINTF("update the descriptor with the done flag set.\n");
             xlnx_dpdma_desc_set_done(&desc);
-            if (xlnx_dpdma_write_descriptor(desc_addr, &desc)) {
+            if (xlnx_dpdma_write_descriptor(s, desc_addr, &desc)) {
                 DPRINTF("Can't write the descriptor.\n");
                 /* TODO: check hardware behaviour for memory write failure */
             }

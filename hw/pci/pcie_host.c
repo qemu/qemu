@@ -82,7 +82,7 @@ static void pcie_host_init(Object *obj)
                           PCIE_MMCFG_SIZE_MAX);
 }
 
-void pcie_host_mmcfg_unmap(PCIExpressHost *e)
+static void pcie_host_mmcfg_unmap(PCIExpressHost *e)
 {
     if (e->base_addr != PCIE_BASE_ADDR_UNMAPPED) {
         memory_region_del_subregion(get_system_memory(), &e->mmio);
@@ -99,8 +99,7 @@ void pcie_host_mmcfg_init(PCIExpressHost *e, uint32_t size)
     memory_region_set_size(&e->mmio, e->size);
 }
 
-void pcie_host_mmcfg_map(PCIExpressHost *e, hwaddr addr,
-                         uint32_t size)
+static void pcie_host_mmcfg_map(PCIExpressHost *e, hwaddr addr, uint32_t size)
 {
     pcie_host_mmcfg_init(e, size);
     e->base_addr = addr;

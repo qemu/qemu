@@ -28,6 +28,7 @@
 #include "hw/core/irq.h"
 #include "hw/isa/isa.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/resettable.h"
 #include "migration/vmstate.h"
 #include "qemu/module.h"
 #include "qemu/error-report.h"
@@ -220,9 +221,9 @@ static const int16_t ALawDecompressTable[256] =
       944,   912,  1008,   976,   816,   784,   880,   848
 };
 
-static void cs4231a_reset (DeviceState *dev)
+static void cs4231a_reset_hold(Object *obj, ResetType type)
 {
-    CSState *s = CS4231A (dev);
+    CSState *s = CS4231A(obj);
 
     s->regs[Index_Address] = 0x40;
     s->regs[Index_Data]    = 0x00;
@@ -703,9 +704,10 @@ static const Property cs4231a_properties[] = {
 static void cs4231a_class_initfn(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS (klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = cs4231a_realizefn;
-    device_class_set_legacy_reset(dc, cs4231a_reset);
+    rc->phases.hold = cs4231a_reset_hold;
     set_bit(DEVICE_CATEGORY_SOUND, dc->categories);
     dc->desc = "Crystal Semiconductor CS4231A";
     dc->vmsd = &vmstate_cs4231a;

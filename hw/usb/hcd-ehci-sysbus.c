@@ -46,10 +46,9 @@ static void usb_ehci_sysbus_realize(DeviceState *dev, Error **errp)
     sysbus_init_irq(d, &s->irq);
 }
 
-static void usb_ehci_sysbus_reset(DeviceState *dev)
+static void usb_ehci_sysbus_reset_hold(Object *obj, ResetType type)
 {
-    SysBusDevice *d = SYS_BUS_DEVICE(dev);
-    EHCISysBusState *i = SYS_BUS_EHCI(d);
+    EHCISysBusState *i = SYS_BUS_EHCI(obj);
     EHCIState *s = &i->ehci;
 
     ehci_reset(s);
@@ -84,6 +83,7 @@ static void ehci_sysbus_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     SysBusEHCIClass *sec = SYS_BUS_EHCI_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     sec->portscbase = 0x44;
     sec->portnr = EHCI_PORTS;
@@ -91,7 +91,7 @@ static void ehci_sysbus_class_init(ObjectClass *klass, const void *data)
     dc->realize = usb_ehci_sysbus_realize;
     dc->vmsd = &vmstate_ehci_sysbus;
     device_class_set_props(dc, ehci_sysbus_properties);
-    device_class_set_legacy_reset(dc, usb_ehci_sysbus_reset);
+    rc->phases.hold = usb_ehci_sysbus_reset_hold;
     set_bit(DEVICE_CATEGORY_USB, dc->categories);
 }
 

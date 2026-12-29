@@ -137,9 +137,9 @@ static const MemoryRegionOps allwinner_r40_ccu_ops = {
     .impl.min_access_size = 4,
 };
 
-static void allwinner_r40_ccu_reset(DeviceState *dev)
+static void allwinner_r40_ccu_hold_reset(Object *obj, ResetType type)
 {
-    AwR40ClockCtlState *s = AW_R40_CCU(dev);
+    AwR40ClockCtlState *s = AW_R40_CCU(obj);
 
     memset(s->regs, 0, sizeof(s->regs));
 
@@ -188,8 +188,9 @@ static const VMStateDescription allwinner_r40_ccu_vmstate = {
 static void allwinner_r40_ccu_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, allwinner_r40_ccu_reset);
+    rc->phases.hold = allwinner_r40_ccu_hold_reset;
     dc->vmsd = &allwinner_r40_ccu_vmstate;
 }
 

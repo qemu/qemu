@@ -225,9 +225,9 @@ static const MemoryRegionOps allwinner_cpucfg_ops = {
     .impl.min_access_size = 4,
 };
 
-static void allwinner_cpucfg_reset(DeviceState *dev)
+static void allwinner_cpucfg_hold_reset(Object *obj, ResetType type)
 {
-    AwCpuCfgState *s = AW_CPUCFG(dev);
+    AwCpuCfgState *s = AW_CPUCFG(obj);
 
     /* Set default values for registers */
     s->gen_ctrl = REG_GEN_CTRL_RST;
@@ -261,8 +261,9 @@ static const VMStateDescription allwinner_cpucfg_vmstate = {
 static void allwinner_cpucfg_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, allwinner_cpucfg_reset);
+    rc->phases.hold = allwinner_cpucfg_hold_reset;
     dc->vmsd = &allwinner_cpucfg_vmstate;
 }
 

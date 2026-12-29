@@ -10,11 +10,12 @@
  */
 
 #include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "hw/core/qdev-properties.h"
 #include "qemu/bitops.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
 #include "migration/vmstate.h"
-#include "system/address-spaces.h"
 #include "hw/dma/k230_gsdma.h"
 #include "hw/core/irq.h"
 #include "trace.h"
@@ -30,9 +31,10 @@ static bool k230_gsdma_decomp_enabled(K230GSDMAState *s)
     return !!(s->channels[0].cfg & K230_GSDMA_CH0_CFG_DECOMP_CTRL_EN);
 }
 
-static bool k230_gsdma_read_sdma_llt(hwaddr addr, K230GSDMALLT *llt)
+static bool k230_gsdma_read_sdma_llt(K230GSDMAState *s, hwaddr addr,
+                                     K230GSDMALLT *llt)
 {
-    bool ok = address_space_read(&address_space_memory, addr,
+    bool ok = address_space_read(&s->dma_as, addr,
                                  MEMTXATTRS_UNSPECIFIED, llt,
                                  sizeof(*llt)) == MEMTX_OK;
 
@@ -87,7 +89,8 @@ static void k230_gsdma_convert_endian(uint8_t *buf, uint32_t len, uint32_t cfg)
     }
 }
 
-static bool k230_gsdma_transfer_llt(K230GSDMAChannel *c, const K230GSDMALLT *llt)
+static bool k230_gsdma_transfer_llt(K230GSDMAState *s, K230GSDMAChannel *c,
+                                    const K230GSDMALLT *llt)
 {
     uint32_t llt_cfg = le32_to_cpu(llt->cfg);
     hwaddr src = le32_to_cpu(llt->src_addr);
@@ -125,7 +128,7 @@ static bool k230_gsdma_transfer_llt(K230GSDMAChannel *c, const K230GSDMALLT *llt
                 for (j = 0; j < chunk; j++) {
                     buf[j] = fill[j % fill_len];
                 }
-            } else if (address_space_read(&address_space_memory, line_src,
+            } else if (address_space_read(&s->dma_as, line_src,
                                           MEMTXATTRS_UNSPECIFIED, buf,
                                           chunk) != MEMTX_OK) {
                 return false;
@@ -133,7 +136,7 @@ static bool k230_gsdma_transfer_llt(K230GSDMAChannel *c, const K230GSDMALLT *llt
 
             k230_gsdma_convert_endian(buf, chunk, c->cfg);
 
-            if (address_space_write(&address_space_memory, line_dst,
+            if (address_space_write(&s->dma_as, line_dst,
                                     MEMTXATTRS_UNSPECIFIED, buf,
                                     chunk) != MEMTX_OK) {
                 return false;
@@ -191,7 +194,7 @@ static void k230_gsdma_run_sdma(K230GSDMAState *s, unsigned int ch, hwaddr addr)
         uint32_t cfg;
         hwaddr next;
 
-        if (!k230_gsdma_read_sdma_llt(addr, &llt)) {
+        if (!k230_gsdma_read_sdma_llt(s, addr, &llt)) {
             k230_gsdma_sdma_set_idle(c);
             return;
         }
@@ -200,7 +203,7 @@ static void k230_gsdma_run_sdma(K230GSDMAState *s, unsigned int ch, hwaddr addr)
         next = le32_to_cpu(llt.next_llt_addr);
         c->current_llt = addr;
 
-        if (!k230_gsdma_transfer_llt(c, &llt)) {
+        if (!k230_gsdma_transfer_llt(s, c, &llt)) {
             k230_gsdma_sdma_set_idle(c);
             return;
         }
@@ -233,7 +236,7 @@ static void k230_gsdma_step_sdma(K230GSDMAState *s, unsigned int ch, hwaddr addr
     uint32_t cfg;
     hwaddr next;
 
-    if (!addr || !k230_gsdma_read_sdma_llt(addr, &llt)) {
+    if (!addr || !k230_gsdma_read_sdma_llt(s, addr, &llt)) {
         k230_gsdma_sdma_set_idle(c);
         return;
     }
@@ -245,7 +248,7 @@ static void k230_gsdma_step_sdma(K230GSDMAState *s, unsigned int ch, hwaddr addr
     c->status &= ~K230_GSDMA_SDMA_STATUS_PAUSE;
     c->current_llt = addr;
 
-    if (!k230_gsdma_transfer_llt(c, &llt)) {
+    if (!k230_gsdma_transfer_llt(s, c, &llt)) {
         k230_gsdma_sdma_set_idle(c);
         return;
     }
@@ -515,15 +518,33 @@ static void k230_gsdma_realize(DeviceState *dev, Error **errp)
     K230GSDMAState *s = K230_GSDMA(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
 
+    if (!s->dma_mr) {
+        error_setg(errp, "'dma' link not set");
+        return;
+    }
+
     memory_region_init_io(&s->iomem, OBJECT(dev), &k230_gsdma_ops, s,
                           TYPE_K230_GSDMA, K230_GSDMA_MMIO_SIZE);
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
+    address_space_init(&s->dma_as, s->dma_mr, "k230-gsdma");
     qdev_init_gpio_in(DEVICE(dev), k230_gsdma_handle_signal,
                       K230_GSDMA_NUM_GPIOS_IN);
     qdev_init_gpio_out(DEVICE(dev), s->handshake_out,
                        K230_GSDMA_NUM_GPIOS_OUT);
 }
+
+static void k230_gsdma_unrealize(DeviceState *dev)
+{
+    K230GSDMAState *s = K230_GSDMA(dev);
+
+    address_space_destroy(&s->dma_as);
+}
+
+static const Property k230_gsdma_properties[] = {
+    DEFINE_PROP_LINK("dma", K230GSDMAState, dma_mr, TYPE_MEMORY_REGION,
+                     MemoryRegion *),
+};
 
 static void k230_gsdma_class_init(ObjectClass *klass, const void *data)
 {
@@ -531,6 +552,8 @@ static void k230_gsdma_class_init(ObjectClass *klass, const void *data)
     ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = k230_gsdma_realize;
+    device_class_set_props(dc, k230_gsdma_properties);
+    dc->unrealize = k230_gsdma_unrealize;
     rc->phases.hold = k230_gsdma_reset_hold;
     dc->vmsd = &vmstate_k230_gsdma;
     dc->desc = "Kendryte K230 GSDMA";

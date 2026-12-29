@@ -103,9 +103,9 @@ static void pci_ich9_ahci_update_irq(void *opaque, int irq_num, int level)
     }
 }
 
-static void pci_ich9_reset(DeviceState *dev)
+static void pci_ich9_reset_hold(Object *obj, ResetType type)
 {
-    AHCIPCIState *d = ICH9_AHCI(dev);
+    AHCIPCIState *d = ICH9_AHCI(obj);
 
     ahci_reset(&d->ahci);
 }
@@ -196,7 +196,7 @@ static void ich_ahci_class_init(ObjectClass *klass, const void *data)
     k->revision = 0x02;
     k->class_id = PCI_CLASS_STORAGE_SATA;
     dc->vmsd = &vmstate_ich9_ahci;
-    device_class_set_legacy_reset(dc, pci_ich9_reset);
+    RESETTABLE_CLASS(klass)->phases.hold = pci_ich9_reset_hold;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
 }
 

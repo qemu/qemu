@@ -48,9 +48,9 @@ static void ohci_sysbus_realize(DeviceState *dev, Error **errp)
     sysbus_init_mmio(sbd, &s->ohci.mem);
 }
 
-static void ohci_sysbus_reset(DeviceState *dev)
+static void ohci_sysbus_reset_hold(Object *obj, ResetType type)
 {
-    OHCISysBusState *s = SYSBUS_OHCI(dev);
+    OHCISysBusState *s = SYSBUS_OHCI(obj);
     OHCIState *ohci = &s->ohci;
 
     ohci_hard_reset(ohci);
@@ -66,12 +66,13 @@ static const Property ohci_sysbus_properties[] = {
 static void ohci_sysbus_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
     dc->realize = ohci_sysbus_realize;
     set_bit(DEVICE_CATEGORY_USB, dc->categories);
     dc->desc = "OHCI USB Controller";
     device_class_set_props(dc, ohci_sysbus_properties);
-    device_class_set_legacy_reset(dc, ohci_sysbus_reset);
+    rc->phases.hold = ohci_sysbus_reset_hold;
 }
 
 static const TypeInfo ohci_sysbus_types[] = {

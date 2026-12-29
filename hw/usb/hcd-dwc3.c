@@ -568,9 +568,9 @@ static const RegisterAccessInfo usb_dwc3_regs_info[] = {
     }
 };
 
-static void usb_dwc3_reset(DeviceState *dev)
+static void usb_dwc3_reset_hold(Object *obj, ResetType type)
 {
-    USBDWC3 *s = USB_DWC3(dev);
+    USBDWC3 *s = USB_DWC3(obj);
     unsigned int i;
 
     for (i = 0; i < ARRAY_SIZE(s->regs_info); ++i) {
@@ -669,8 +669,9 @@ static const Property usb_dwc3_properties[] = {
 static void usb_dwc3_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, usb_dwc3_reset);
+    rc->phases.hold = usb_dwc3_reset_hold;
     dc->realize = usb_dwc3_realize;
     dc->vmsd = &vmstate_usb_dwc3;
     device_class_set_props(dc, usb_dwc3_properties);

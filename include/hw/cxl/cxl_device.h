@@ -827,6 +827,11 @@ struct CSWMBCCIDev {
     CXLCCI *cci;
 };
 
+struct CSWMBCCIClass {
+    PCIDeviceClass parent_class;
+    ResettablePhases parent_phases;
+};
+
 #define TYPE_CXL_SWITCH_MAILBOX_CCI "cxl-switch-mailbox-cci"
 OBJECT_DECLARE_TYPE(CSWMBCCIDev, CSWMBCCIClass, CXL_SWITCH_MAILBOX_CCI)
 

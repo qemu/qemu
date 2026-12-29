@@ -123,9 +123,9 @@ static const VMStateDescription allwinner_sramc_vmstate = {
     }
 };
 
-static void allwinner_sramc_reset(DeviceState *dev)
+static void allwinner_sramc_hold_reset(Object *obj, ResetType type)
 {
-    AwSRAMCState *s = AW_SRAMC(dev);
+    AwSRAMCState *s = AW_SRAMC(obj);
     AwSRAMCClass *sc = AW_SRAMC_GET_CLASS(s);
 
     switch (sc->sram_version_code) {
@@ -138,8 +138,9 @@ static void allwinner_sramc_reset(DeviceState *dev)
 static void allwinner_sramc_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, allwinner_sramc_reset);
+    rc->phases.hold = allwinner_sramc_hold_reset;
     dc->vmsd = &allwinner_sramc_vmstate;
 }
 

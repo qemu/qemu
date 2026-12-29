@@ -227,9 +227,9 @@ static void bcm2835_i2c_realize(DeviceState *dev, Error **errp)
     sysbus_init_irq(SYS_BUS_DEVICE(dev), &s->irq);
 }
 
-static void bcm2835_i2c_reset(DeviceState *dev)
+static void bcm2835_i2c_reset_hold(Object *obj, ResetType type)
 {
-    BCM2835I2CState *s = BCM2835_I2C(dev);
+    BCM2835I2CState *s = BCM2835_I2C(obj);
 
     /* Reset values according to BCM2835 Peripheral Documentation */
     s->c = 0x0;
@@ -261,8 +261,9 @@ static const VMStateDescription vmstate_bcm2835_i2c = {
 static void bcm2835_i2c_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    ResettableClass *rc = RESETTABLE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, bcm2835_i2c_reset);
+    rc->phases.hold = bcm2835_i2c_reset_hold;
     dc->realize = bcm2835_i2c_realize;
     dc->vmsd = &vmstate_bcm2835_i2c;
 }
