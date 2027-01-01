@@ -6641,7 +6641,7 @@ POWERPC_FAMILY(POWER10)(ObjectClass *oc, const void *data)
     pcc->radix_page_info = &POWER10_radix_page_info;
     pcc->lrg_decr_bits = 56;
 #endif
-    pcc->excp_model = POWERPC_EXCP_POWER10;
+    pcc->excp_model = POWERPC_EXCP_POWER1x;
     pcc->bus_model = PPC_FLAGS_INPUT_POWER9;
     pcc->bfd_mach = bfd_mach_ppc64;
     pcc->flags = POWERPC_FLAGS_POWER10;
@@ -6701,7 +6701,7 @@ POWERPC_FAMILY(POWER11)(ObjectClass *oc, const void *data)
     pcc->radix_page_info = &POWER10_radix_page_info;
     pcc->lrg_decr_bits = 56;
 #endif
-    pcc->excp_model = POWERPC_EXCP_POWER11;
+    pcc->excp_model = POWERPC_EXCP_POWER1x;
     pcc->bus_model = PPC_FLAGS_INPUT_POWER9;
     pcc->bfd_mach = bfd_mach_ppc64;
     pcc->flags = POWERPC_FLAGS_POWER11;
@@ -7673,7 +7673,7 @@ void ppc_cpu_dump_state(CPUState *cs, FILE *f, int flags)
     case POWERPC_EXCP_POWER7:
     case POWERPC_EXCP_POWER8:
     case POWERPC_EXCP_POWER9:
-    case POWERPC_EXCP_POWER10:
+    case POWERPC_EXCP_POWER1x:
         qemu_fprintf(f, "HSRR0 " TARGET_FMT_lx " HSRR1 " TARGET_FMT_lx "\n",
                      env->spr[SPR_HSRR0], env->spr[SPR_HSRR1]);
         break;
