@@ -1293,6 +1293,10 @@ static int sb16_post_load (void *opaque, int version_id)
     if (s->out_data_len < 0 || s->out_data_len > (int)sizeof(s->out_data)) {
         return -1;
     }
+    if (s->mixer_nreg < 0 ||
+        s->mixer_nreg >= (int)ARRAY_SIZE(s->mixer_regs)) {
+        return -1;
+    }
     if (s->voice) {
         audio_be_close_out(s->audio_be, s->voice);
         s->voice = NULL;
