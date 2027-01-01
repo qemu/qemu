@@ -36,8 +36,8 @@ tools are as follows:
 - LLMs are allowed as a tool to write *better*, not *faster*.
 
 **For any kind of LLM usage, the expectation is that the human contributor
-shall be able to :ref:`understand and explain the changes <write_a_meaningful_commit_message>`,
-the design choices, and the rationale behind them.**
+shall be able to** :ref:`understand and explain the changes <write_a_meaningful_commit_message>`,
+**the design choices, and the rationale behind them.**
 
 .. note:: **Use of AI does not remove the need for authors to comply
           with all other requirements for contribution.**  In particular,
@@ -115,8 +115,8 @@ Commit messages for AI-assisted changes
 Whenever this policy requires disclosure of AI usage, contributing
 AI-assisted changes to QEMU requires you to certify that you followed
 the instructions in this document and in QEMU's ``AGENTS.md``.
-**To do so, include an ``AI-used-for:`` line before the
-:ref:`Signed-off-by <code-provenance>` line whenever the policy
+**To do so, include an** ``AI-used-for:`` **line before the**
+:ref:`Signed-off-by: <code-provenance>` **line whenever the policy
 requires disclosure.**
 
 By using ``AI-used-for``, a contributor identifies areas of the patch that

@@ -97,6 +97,7 @@ typedef struct DisasContext {
     uint16_t prefix;
     int8_t override; /* -1 if no override, else R_CS, R_DS, etc */
 
+    bool pc_save_valid;
     bool has_modrm;
     uint8_t modrm;
 
@@ -212,7 +213,6 @@ typedef struct DisasContext {
 #endif
 
 #ifdef TARGET_X86_64
-#define REX_PREFIX(S)  (((S)->prefix & (PREFIX_REX | PREFIX_REX2 | PREFIX_VEX | PREFIX_EVEX)) != 0)
 #define REX_W(S)       ((S)->vex_w)
 #define REX_R(S)       ((S)->rex_r + 0)
 #define REX_X(S)       ((S)->rex_x + 0)
@@ -220,7 +220,6 @@ typedef struct DisasContext {
 #define EVEX_APX_ND(S) (((S)->evex4 & 0x10) != 0)
 #define EVEX_APX_NF(S) (((S)->evex4 & 0x04) != 0)
 #else
-#define REX_PREFIX(S)  false
 #define REX_W(S)       false
 #define REX_R(S)       0
 #define REX_X(S)       0
@@ -341,6 +340,7 @@ static void set_cc_op_1(DisasContext *s, CCOp op, bool dirty)
     int dead;
 
     if (s->cc_op == op) {
+        s->cc_op_dirty &= dirty;
         return;
     }
 
@@ -396,11 +396,8 @@ static void gen_update_cc_op(DisasContext *s)
  */
 static inline bool byte_reg_is_xH(DisasContext *s, int reg)
 {
-    /* Any time the REX prefix is present, byte registers are uniform */
-    if (reg < 4 || REX_PREFIX(s)) {
-        return false;
-    }
-    return true;
+    /* REX/REX2/VEX/EVEX prefixes enable uniform byte registers */
+    return reg >= 4 && !(s->prefix & (PREFIX_REX | PREFIX_REX2 | PREFIX_VEX | PREFIX_EVEX));
 }
 
 /* Select the size of an INS/OUTS operation ("z" operand size).  */
@@ -491,7 +488,7 @@ static void gen_add_A0_im(DisasContext *s, int val)
 static inline void gen_op_jmp_v(DisasContext *s, TCGv dest)
 {
     tcg_gen_mov_tl(cpu_eip, dest);
-    s->pc_save = -1;
+    s->pc_save_valid = false;
 }
 
 static inline void gen_op_add_reg(DisasContext *s, MemOp size, int reg, TCGv val)
@@ -526,7 +523,7 @@ static inline void gen_op_st_v(DisasContext *s, int idx, TCGv t0, TCGv a0)
 
 static void gen_update_eip_next(DisasContext *s)
 {
-    assert(s->pc_save != -1);
+    assert(s->pc_save_valid);
     if (tb_cflags(s->base.tb) & CF_PCREL) {
         tcg_gen_addi_tl(cpu_eip, cpu_eip, s->pc - s->pc_save);
     } else if (CODE64(s)) {
@@ -539,7 +536,7 @@ static void gen_update_eip_next(DisasContext *s)
 
 static void gen_update_eip_cur(DisasContext *s)
 {
-    assert(s->pc_save != -1);
+    assert(s->pc_save_valid);
     if (tb_cflags(s->base.tb) & CF_PCREL) {
         tcg_gen_addi_tl(cpu_eip, cpu_eip, s->base.pc_next - s->pc_save);
     } else if (CODE64(s)) {
@@ -562,7 +559,7 @@ static TCGv_i32 cur_insn_len_i32(DisasContext *s)
 
 static TCGv_i32 eip_next_i32(DisasContext *s)
 {
-    assert(s->pc_save != -1);
+    assert(s->pc_save_valid);
     /*
      * This function has two users: lcall_real (always 16-bit mode), and
      * iret_protected (16, 32, or 64-bit mode).  IRET only uses the value
@@ -586,7 +583,7 @@ static TCGv_i32 eip_next_i32(DisasContext *s)
 
 static TCGv eip_next_tl(DisasContext *s)
 {
-    assert(s->pc_save != -1);
+    assert(s->pc_save_valid);
     if (tb_cflags(s->base.tb) & CF_PCREL) {
         TCGv ret = tcg_temp_new();
         tcg_gen_addi_tl(ret, cpu_eip, s->pc - s->pc_save);
@@ -600,7 +597,7 @@ static TCGv eip_next_tl(DisasContext *s)
 
 static TCGv eip_cur_tl(DisasContext *s)
 {
-    assert(s->pc_save != -1);
+    assert(s->pc_save_valid);
     if (tb_cflags(s->base.tb) & CF_PCREL) {
         TCGv ret = tcg_temp_new();
         tcg_gen_addi_tl(ret, cpu_eip, s->base.pc_next - s->pc_save);
@@ -2107,9 +2104,6 @@ static void gen_jmp_rel(DisasContext *s, MemOp ot, int diff, int tb_num)
     if (!CODE64(s)) {
         if (ot == MO_16) {
             mask = 0xffff;
-            if (tb_cflags(s->base.tb) & CF_PCREL && CODE32(s)) {
-                use_goto_tb = false;
-            }
         } else {
             mask = 0xffffffff;
         }
@@ -2117,15 +2111,20 @@ static void gen_jmp_rel(DisasContext *s, MemOp ot, int diff, int tb_num)
     new_eip &= mask;
 
     if (tb_cflags(s->base.tb) & CF_PCREL) {
+        assert(s->pc_save_valid);
         tcg_gen_addi_tl(cpu_eip, cpu_eip, new_pc - s->pc_save);
-        /*
-         * If we can prove the branch does not leave the page and we have
-         * no extra masking to apply (data16 branch in code32, see above),
-         * then we have also proven that the addition does not wrap.
-         */
-        if (!use_goto_tb || !translator_is_same_page(&s->base, new_pc)) {
-            tcg_gen_andi_tl(cpu_eip, cpu_eip, mask);
-            use_goto_tb = false;
+
+        if (mask != -1) {
+            /*
+             * If eip bits 12 and higher are unaffected by the jump, the addition
+             * cannot cause EIP to wrap around mask, because bits 0-11 are the
+             * same even if the TB is reused for another virtual address.
+             */
+            target_ulong old_eip = s->pc_save - s->cs_base;
+            if ((old_eip ^ new_eip) & TARGET_PAGE_MASK) {
+                tcg_gen_andi_tl(cpu_eip, cpu_eip, mask);
+                use_goto_tb = false;
+            }
         }
     } else if (!CODE64(s)) {
         new_pc = (uint32_t)(new_eip + s->cs_base);
@@ -3542,6 +3541,7 @@ static void i386_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cpu)
 
     dc->cs_base = dc->base.tb->cs_base;
     dc->pc_save = dc->base.pc_next;
+    dc->pc_save_valid = true;
     dc->flags = flags;
 #ifndef CONFIG_USER_ONLY
     dc->cpl = cpl;

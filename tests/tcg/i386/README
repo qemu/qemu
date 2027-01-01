@@ -21,8 +21,8 @@ test-avx
 This program executes most SSE/AVX instructions and generates a text output,
 for comparison with the output obtained with a real CPU or another emulator.
 
-test-avx.h is generate from x86.csv by test-avx.py
-x86.csv comes from https://github.com/quasilyte/avx512test
+test-avx.h is generate from insn.json by test-avx.py
+insn.json comes from https://x86-64.net/insn/
 
 linux-test
 ----------

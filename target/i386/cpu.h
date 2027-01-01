@@ -1374,6 +1374,7 @@ uint64_t x86_cpu_get_supported_feature_word(X86CPU *cpu, FeatureWord w);
 #define MSR_VMX_EPT_INVEPT                           (1ULL << 20)
 #define MSR_VMX_EPT_AD_BITS                          (1ULL << 21)
 #define MSR_VMX_EPT_ADVANCED_VMEXIT_INFO             (1ULL << 22)
+#define MSR_VMX_EPT_SSS                              (1ULL << 23)
 #define MSR_VMX_EPT_INVEPT_SINGLE_CONTEXT            (1ULL << 25)
 #define MSR_VMX_EPT_INVEPT_ALL_CONTEXT               (1ULL << 26)
 #define MSR_VMX_EPT_INVVPID                          (1ULL << 32)
@@ -2373,6 +2374,7 @@ struct ArchCPU {
 
     uint32_t hyperv_spinlock_attempts;
     char *hyperv_vendor;
+    bool hyperv_synic_kvm_only;
     uint64_t hyperv_features;
     bool hyperv_passthrough;
     OnOffAuto hyperv_no_nonarch_cs;

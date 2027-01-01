@@ -127,8 +127,20 @@ QEMU_EXTERN_C int daemon(int, int);
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <assert.h>
-/* setjmp must be declared before system/os-win32.h
- * because it is redefined there. */
+/*
+ * setjmp must be declared before system/os-win32.h
+ * because sigsetjmp is defined in terms of it there.
+ */
+#ifdef _WIN32
+/*
+ * setjmp/longjmp must not perform SEH stack unwinding, which crashes when
+ * jumping out of generated code (windows-arm64 longjmp always unwinds
+ * otherwise). This makes mingw setjmp.h use _setjmp/_setjmpex(buf, NULL)
+ * and __mingw_longjmp where needed.
+ * https://github.com/mingw-w64/mingw-w64/commit/ac7db0d3ff68276d932607a2d88a248572188a10
+ */
+#define __USE_MINGW_SETJMP_NON_SEH
+#endif
 #include <setjmp.h>
 #include <signal.h>
 

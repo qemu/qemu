@@ -77,7 +77,7 @@ have_user = have_linux_user or have_bsd_user
 # Programs #
 ############
 
-sh = find_program('sh')
+sh = find_program('sh', required: have_user)
 python = import('python').find_installation()
 
 cc = meson.get_compiler('c')
@@ -3216,27 +3216,6 @@ if spice.found()
     cc.has_function('spice_qxl_gl_scanout2', dependencies: spice))
 endif
 
-if host_os == 'windows'
-  mingw_has_setjmp_longjmp = cc.links('''
-    #include <setjmp.h>
-    #include <stddef.h>
-    int main(void) {
-      /*
-       * __mingw_longjmp is not always declared in setjmp header, but may be
-       * available at link time, from libmingwex.a.
-       */
-      extern void __attribute__((noreturn)) __mingw_longjmp(jmp_buf, int);
-      jmp_buf env;
-      _setjmpex(env, NULL);
-      __mingw_longjmp(env, 0);
-    }
-  ''', name: 'mingw setjmp and longjmp')
-
-  if cpu == 'aarch64' and not mingw_has_setjmp_longjmp
-    error('mingw must provide setjmp/longjmp for windows-arm64')
-  endif
-endif
-
 # Detect if ConvertStringToBSTR has been defined in _com_util namespace
 if host_os == 'windows' and 'cpp' in all_languages
   has_convert_string_to_bstr = cxx.links('''
@@ -3474,7 +3453,7 @@ genh += custom_target('config-poison.h',
                       input: [target_configs_h],
                       output: 'config-poison.h',
                       capture: true,
-                      command: [find_program('scripts/make-config-poison.sh'),
+                      command: [find_program('scripts/make-config-poison.py'),
                                 target_configs_h])
 
 if fdt_required.length() > 0
@@ -3524,7 +3503,6 @@ run = configure_file(input: 'run.in',
                      configuration: run_config)
 run_command('chmod', 'a+x', run, check: true)
 
-hxtool = find_program('scripts/hxtool')
 shaderinclude = find_program('scripts/shaderinclude.py')
 qapi_gen = find_program('scripts/qapi-gen.py')
 qapi_gen_depends = [ meson.current_source_dir() / 'scripts/qapi/__init__.py',
@@ -3571,7 +3549,7 @@ tracetool_depends = files(
   'scripts/tracetool/__init__.py',
 )
 
-qemu_version_cmd = [find_program('scripts/qemu-version.sh'),
+qemu_version_cmd = [find_program('scripts/qemu-version.py'),
                     meson.current_source_dir(),
                     get_option('pkgversion'), meson.project_version()]
 qemu_version = custom_target('qemu-version.h',
@@ -3598,7 +3576,8 @@ foreach d : hx_headers
                 input: files(d[0]),
                 output: d[1],
                 capture: true,
-                command: [hxtool, '-h', '@INPUT0@'])
+                command: [find_program('scripts/hx-to-header.py'),
+                          '-h', '@INPUT0@'])
 endforeach
 genh += hxdep
 

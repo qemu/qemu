@@ -356,6 +356,10 @@ static void gen_writeback(DisasContext *s, X86DecodedInsn *decode, int opn, TCGv
         }
         break;
     case X86_OP_MMX:
+        if (!op->has_ea) {
+            tcg_gen_st16_i32(tcg_constant_i32(0xffff), tcg_env,
+                             offsetof(CPUX86State, fpregs[op->n].d.high));
+        }
         break;
     case X86_OP_SSE:
         if (!op->has_ea && (s->prefix & PREFIX_VEX) && op->ot <= MO_128) {
@@ -1243,8 +1247,6 @@ static void gen_ADCOX(DisasContext *s, X86DecodedInsn *decode, int cc_op)
     case MO_32:
 #ifdef TARGET_X86_64
         /* If TL is 64-bit just do everything in 64-bit arithmetic.  */
-        tcg_gen_ext32u_tl(s->T0, s->T0);
-        tcg_gen_ext32u_tl(s->T1, s->T1);
         tcg_gen_add_i64(s->T0, s->T0, s->T1);
         tcg_gen_add_i64(s->T0, s->T0, carry_in);
         tcg_gen_shri_i64(*carry_out, s->T0, 32);
@@ -1557,8 +1559,7 @@ static void gen_BZHI(DisasContext *s, X86DecodedInsn *decode)
     TCGv zero = tcg_constant_tl(0);
     TCGv mone = tcg_constant_tl(-1);
 
-    tcg_gen_ext8u_tl(s->T1, s->T1);
-
+    /* T1 already zero-extended */
     tcg_gen_shl_tl(s->A0, mone, s->T1);
     tcg_gen_movcond_tl(TCG_COND_LEU, s->A0, s->T1, bound, s->A0, zero);
     tcg_gen_andc_tl(s->T0, s->T0, s->A0);
@@ -1606,8 +1607,7 @@ static void gen_CBW(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_CLC(DisasContext *s, X86DecodedInsn *decode)
 {
-    gen_compute_eflags(s);
-    tcg_gen_andi_tl(cpu_cc_src, cpu_cc_src, ~CC_C);
+    prepare_update_cf(decode, s, tcg_constant_tl(0));
 }
 
 static void gen_CLD(DisasContext *s, X86DecodedInsn *decode)
@@ -1629,7 +1629,13 @@ static void gen_CLTS(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_CMC(DisasContext *s, X86DecodedInsn *decode)
 {
-    gen_compute_eflags(s);
+    if (s->cc_op == CC_OP_ADCX || s->cc_op == CC_OP_ADCOX) {
+        tcg_gen_xori_tl(cpu_cc_dst, cpu_cc_dst, 1);
+        return;
+    }
+    if (s->cc_op != CC_OP_EFLAGS && s->cc_op != CC_OP_ADOX) {
+        gen_compute_eflags(s);
+    }
     tcg_gen_xori_tl(cpu_cc_src, cpu_cc_src, CC_C);
 }
 
@@ -2092,7 +2098,15 @@ static void gen_CRC32(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_CVTPI2Px(DisasContext *s, X86DecodedInsn *decode)
 {
-    gen_helper_enter_mmx(tcg_env);
+    /*
+     * The x87->MMX transition only happens when the source is an MMX
+     * register, not for the memory-operand form. Confirmed on real
+     * hardware, contradicting the SDM's CVTPI2PS text. See
+     * https://bugs.kde.org/show_bug.cgi?id=357059.
+     */
+    if (!decode->op[2].has_ea) {
+        gen_helper_enter_mmx(tcg_env);
+    }
     if (s->prefix & PREFIX_DATA) {
         gen_helper_cvtpi2pd(tcg_env, OP_PTR0, OP_PTR2);
     } else {
@@ -2259,10 +2273,9 @@ static void gen_IMUL3(DisasContext *s, X86DecodedInsn *decode)
     MemOp ot = decode->op[0].ot;
     TCGv cc_src_rhs;
 
+    /* T0 and T1 are already sign-extended.  */
     switch (ot) {
     case MO_16:
-        /* s->T0 already sign-extended */
-        tcg_gen_ext16s_tl(s->T1, s->T1);
         tcg_gen_mul_tl(s->T0, s->T0, s->T1);
         /* Compare the full result to the extension of the truncated result.  */
         tcg_gen_ext16s_tl(s->T1, s->T0);
@@ -2271,11 +2284,7 @@ static void gen_IMUL3(DisasContext *s, X86DecodedInsn *decode)
 
     case MO_32:
 #ifdef TARGET_X86_64
-        /*
-         * This produces fewer TCG ops, and better code if flags are needed.
-         * s->T0 is already sign-extended.
-         */
-        tcg_gen_ext32s_tl(s->T1, s->T1);
+        /* This produces fewer TCG ops, and better code if flags are needed.  */
         tcg_gen_mul_tl(s->T0, s->T0, s->T1);
         /* Compare the full result to the extension of the truncated result.  */
         tcg_gen_ext32s_tl(s->T1, s->T0);
@@ -2303,10 +2312,9 @@ static void gen_IMUL(DisasContext *s, X86DecodedInsn *decode)
     MemOp ot = decode->op[1].ot;
     TCGv cc_src_rhs;
 
+    /* T0 and T1 already sign-extended */
     switch (ot) {
     case MO_8:
-        /* s->T0 already sign-extended */
-        tcg_gen_ext8s_tl(s->T1, s->T1);
         tcg_gen_mul_tl(s->T0, s->T0, s->T1);
         gen_op_mov_reg_v(s, MO_16, R_EAX, s->T0);
         /* Compare the full result to the extension of the truncated result.  */
@@ -2315,8 +2323,6 @@ static void gen_IMUL(DisasContext *s, X86DecodedInsn *decode)
         break;
 
     case MO_16:
-        /* s->T0 already sign-extended */
-        tcg_gen_ext16s_tl(s->T1, s->T1);
         tcg_gen_mul_tl(s->T0, s->T0, s->T1);
         gen_op_mov_reg_v(s, MO_16, R_EAX, s->T0);
         tcg_gen_shri_tl(s->T1, s->T0, 16);
@@ -2328,8 +2334,6 @@ static void gen_IMUL(DisasContext *s, X86DecodedInsn *decode)
 
     case MO_32:
 #ifdef TARGET_X86_64
-        /* s->T0 already sign-extended */
-        tcg_gen_ext32s_tl(s->T1, s->T1);
         tcg_gen_mul_tl(s->T0, s->T0, s->T1);
         tcg_gen_ext32u_tl(cpu_regs[R_EAX], s->T0);
         tcg_gen_shri_tl(cpu_regs[R_EDX], s->T0, 32);
@@ -2362,7 +2366,6 @@ static void gen_IN(DisasContext *s, X86DecodedInsn *decode)
     TCGv_i32 port = tcg_temp_new_i32();
 
     tcg_gen_trunc_tl_i32(port, s->T0);
-    tcg_gen_ext16u_i32(port, port);
     if (!gen_check_io(s, ot, port, SVM_IOIO_TYPE_MASK)) {
         return;
     }
@@ -2392,7 +2395,6 @@ static void gen_INS(DisasContext *s, X86DecodedInsn *decode)
     TCGv_i32 port = tcg_temp_new_i32();
 
     tcg_gen_trunc_tl_i32(port, s->T0);
-    tcg_gen_ext16u_i32(port, port);
     if (!gen_check_io(s, ot, port,
                       SVM_IOIO_TYPE_MASK | SVM_IOIO_STR_MASK)) {
         return;
@@ -2811,10 +2813,9 @@ static void gen_MUL(DisasContext *s, X86DecodedInsn *decode)
 {
     MemOp ot = decode->op[1].ot;
 
+    /* T0 and T1 already zero-extended */
     switch (ot) {
     case MO_8:
-        /* s->T0 already zero-extended */
-        tcg_gen_ext8u_tl(s->T1, s->T1);
         tcg_gen_mul_tl(s->T0, s->T0, s->T1);
         gen_op_mov_reg_v(s, MO_16, R_EAX, s->T0);
         tcg_gen_andi_tl(s->T1, s->T0, 0xff00);
@@ -2823,8 +2824,6 @@ static void gen_MUL(DisasContext *s, X86DecodedInsn *decode)
         break;
 
     case MO_16:
-        /* s->T0 already zero-extended */
-        tcg_gen_ext16u_tl(s->T1, s->T1);
         tcg_gen_mul_tl(s->T0, s->T0, s->T1);
         gen_op_mov_reg_v(s, MO_16, R_EAX, s->T0);
         tcg_gen_shri_tl(s->T1, s->T0, 16);
@@ -2835,8 +2834,6 @@ static void gen_MUL(DisasContext *s, X86DecodedInsn *decode)
 
     case MO_32:
 #ifdef TARGET_X86_64
-        /* s->T0 already zero-extended */
-        tcg_gen_ext32u_tl(s->T1, s->T1);
         tcg_gen_mul_tl(s->T0, s->T0, s->T1);
         tcg_gen_ext32u_tl(cpu_regs[R_EAX], s->T0);
         tcg_gen_shri_tl(cpu_regs[R_EDX], s->T0, 32);
@@ -2948,7 +2945,6 @@ static void gen_OUT(DisasContext *s, X86DecodedInsn *decode)
     TCGv_i32 value = tcg_temp_new_i32();
 
     tcg_gen_trunc_tl_i32(port, s->T1);
-    tcg_gen_ext16u_i32(port, port);
     if (!gen_check_io(s, ot, port, 0)) {
         return;
     }
@@ -2964,7 +2960,6 @@ static void gen_OUTS(DisasContext *s, X86DecodedInsn *decode)
     TCGv_i32 port = tcg_temp_new_i32();
 
     tcg_gen_trunc_tl_i32(port, s->T0);
-    tcg_gen_ext16u_i32(port, port);
     if (!gen_check_io(s, ot, port, SVM_IOIO_STR_MASK)) {
         return;
     }
@@ -4311,8 +4306,7 @@ static void gen_SHRX(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_STC(DisasContext *s, X86DecodedInsn *decode)
 {
-    gen_compute_eflags(s);
-    tcg_gen_ori_tl(cpu_cc_src, cpu_cc_src, CC_C);
+    prepare_update_cf(decode, s, tcg_constant_tl(1));
 }
 
 static void gen_STD(DisasContext *s, X86DecodedInsn *decode)

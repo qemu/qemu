@@ -1,19 +1,22 @@
 #! /usr/bin/env python3
 
-# Generate test-avx.h from x86.csv
+# Generate test-avx.h from insn.json
 
-import csv
+import json
+import re
 import sys
 from fnmatch import fnmatch
 
+# ISA sets (as named in insn.json) to generate tests for.
 archs = [
-    "SSE", "SSE2", "SSE3", "SSSE3", "SSE4_1", "SSE4_2",
-    "AES", "AVX", "AVX2", "AES+AVX", "VAES+AVX",
+    "SSE", "SSE2", "SSE2MMX", "SSE3", "SSSE3", "SSSE3MMX", "SSE4", "SSE42",
+    "AES", "AVX", "AVX2", "AVX2GATHER", "AVXAES", "VAES",
     "F16C", "FMA", "SHA",
 ]
 
-ignore = set(["FISTTP",
-    "LDMXCSR", "VLDMXCSR", "STMXCSR", "VSTMXCSR"])
+ignore = set(["FISTTP", "LFENCE", "MFENCE", "SFENCE",
+    "LDMXCSR", "VLDMXCSR", "STMXCSR", "VSTMXCSR",
+    "VZEROALL", "VZEROUPPER"])
 
 imask = {
     'vBLENDPD': 0xff,
@@ -50,17 +53,13 @@ imask = {
     'VEXTRACT[FI]128': 0x01,
     'VINSERT[FI]128': 0x01,
     'VPBLENDD': 0xff,
+    'VPCLMULQDQ': 0x11,
     'VPERM2[FI]128': 0xbb,
     'VPERMPD': 0xff,
     'VPERMQ': 0xff,
     'VPERMILPS': 0xff,
     'VPERMILPD': 0x0f,
     }
-
-def strip_comments(x):
-    for l in x:
-        if l != '' and l[0] != '#':
-            yield l
 
 def reg_w(w):
     if w == 8:
@@ -92,26 +91,12 @@ def mem_w(w):
     return t + " PTR 32[rdx]"
 
 class XMMArg():
-    isxmm = True
-    def __init__(self, reg, mw):
-        if mw not in [0, 8, 16, 32, 64, 128, 256]:
-            raise Exception("Bad /m width: %s" % w)
+    def __init__(self, reg):
         self.reg = reg
-        self.mw = mw
-        self.ismem = mw != 0
     def regstr(self, n):
-        if n < 0:
-            return mem_w(self.mw)
-        else:
-            return "%smm%d" % (self.reg, n)
+        return "%smm%d" % (self.reg, n)
 
 class MMArg():
-    isxmm = True
-    def __init__(self, mw):
-        if mw not in [0, 32, 64]:
-            raise Exception("Bad mem width: %s" % mw)
-        self.mw = mw
-        self.ismem = mw != 0
     def regstr(self, n):
         return "mm%d" % (n & 7)
 
@@ -121,8 +106,6 @@ def match(op, pattern):
     return fnmatch(op, pattern)
 
 class ArgVSIB():
-    isxmm = True
-    ismem = False
     def __init__(self, reg, w):
         if w not in [32, 64]:
             raise Exception("Bad vsib width: %s" % w)
@@ -133,8 +116,6 @@ class ArgVSIB():
         return "[rsi + %s * %d]" % (reg, 1 << (n & 3))
 
 class ArgImm8u():
-    isxmm = False
-    ismem = False
     def __init__(self, op):
         for k, v in imask.items():
             if match(op, k):
@@ -151,25 +132,15 @@ class ArgImm8u():
                 n += (n & ~mask)
             yield n
 
-class ArgRM():
-    isxmm = False
-    def __init__(self, rw, mw):
+class ArgR():
+    def __init__(self, rw):
         if rw not in [8, 16, 32, 64]:
-            raise Exception("Bad r/w width: %s" % w)
-        if mw not in [0, 8, 16, 32, 64]:
-            raise Exception("Bad r/w width: %s" % w)
+            raise Exception("Bad r width: %s" % rw)
         self.rw = rw
-        self.mw = mw
-        self.ismem = mw != 0
     def regstr(self, n):
-        if n < 0:
-            return mem_w(self.mw)
-        else:
-            return reg_w(self.rw)
+        return reg_w(self.rw)
 
 class ArgMem():
-    isxmm = False
-    ismem = True
     def __init__(self, w):
         if w not in [8, 16, 32, 64, 128, 256]:
             raise Exception("Bad mem width: %s" % w)
@@ -181,45 +152,20 @@ class SkipInstruction(Exception):
     pass
 
 def ArgGenerator(arg, op):
-    if arg[:3] == 'xmm' or arg[:3] == "ymm":
-        if "/" in arg:
-            r, m = arg.split('/')
-            if (m[0] != 'm'):
-                raise Exception("Expected /m: %s", arg)
-            return XMMArg(arg[0], int(m[1:]));
-        else:
-            return XMMArg(arg[0], 0);
-    elif arg[:2] == 'mm':
-        if "/" in arg:
-            r, m = arg.split('/')
-            if (m[0] != 'm'):
-                raise Exception("Expected /m: %s", arg)
-            return MMArg(int(m[1:]));
-        else:
-            return MMArg(0);
-    elif arg[:4] == 'imm8':
-        return ArgImm8u(op);
-    elif arg == '<XMM0>':
-        return None
-    elif arg[0] == 'r':
-        if '/m' in arg:
-            r, m = arg.split('/')
-            if (m[0] != 'm'):
-                raise Exception("Expected /m: %s", arg)
-            mw = int(m[1:])
-            if r == 'r':
-                rw = mw
-            else:
-                rw = int(r[1:])
-            return ArgRM(rw, mw)
-
-        return ArgRM(int(arg[1:]), 0);
-    elif arg[0] == 'm':
+    if arg == 'xmm' or arg == 'ymm':
+        return XMMArg(arg[0])
+    elif arg == 'mm':
+        return MMArg()
+    elif arg == 'imm8':
+        return ArgImm8u(op)
+    elif re.fullmatch(r'r(8|16|32|64)', arg):
+        return ArgR(int(arg[1:]))
+    elif re.fullmatch(r'm(8|16|32|64|128|256)', arg):
         return ArgMem(int(arg[1:]))
     elif arg[:2] == 'vm':
         return ArgVSIB(arg[-1], int(arg[2:-1]))
     else:
-        raise Exception("Unrecognised arg: %s", arg)
+        raise SkipInstruction
 
 class InsnGenerator:
     def __init__(self, op, args):
@@ -236,14 +182,17 @@ class InsnGenerator:
 
         try:
             self.args = list(ArgGenerator(a, op) for a in args)
-            if not any((x.isxmm for x in self.args)):
-                raise SkipInstruction
-            if len(self.args) > 0 and self.args[-1] is None:
-                self.args = self.args[:-1]
         except SkipInstruction:
             raise
         except Exception as e:
             raise Exception("Bad arg %s: %s" % (op, e))
+
+        # Instructions that only use MMX registers, with or without a memory
+        # operand, are tested by test-mmx.
+        hasmm = any(isinstance(a, MMArg) for a in self.args)
+        hasxmm = any(isinstance(a, (XMMArg, ArgVSIB)) for a in self.args)
+        if hasmm and not hasxmm:
+            raise SkipInstruction
 
     def gen(self):
         regs = (10, 11, 12)
@@ -260,7 +209,7 @@ class InsnGenerator:
             immarg = None
         memarg = -1
         for n, arg in enumerate(self.args):
-            if arg.ismem:
+            if isinstance(arg, ArgMem):
                 memarg = n
 
         if (self.op.startswith("VGATHER") or self.op.startswith("VPGATHER")):
@@ -332,6 +281,13 @@ class InsnGenerator:
         else:
             raise Exception("Too many regs: %s(%d)" % (self.op, nreg))
 
+        # A -1 in a regset entry marks the slot of the memory operand.  If such an
+        # entry exists, register-only variants are generated separately from
+        # another entry of the 'forms' array, which has register operands only;
+        # discard them here.
+        if any(-1 in regv for regv in regset):
+            regset = [regv for regv in regset if -1 in regv]
+
         for regv in regset:
             argstr = []
             for i in range(nreg):
@@ -343,34 +299,30 @@ class InsnGenerator:
                 for immval in immarg.vals():
                     yield self.op + ' ' + ','.join(argstr) + ',' + str(immval)
 
-def split0(s):
-    if s == '':
-        return []
-    return s.split(',')
-
 def main():
     n = 0
     if len(sys.argv) != 3:
-        print("Usage: test-avx.py x86.csv test-avx.h")
+        print("Usage: test-avx.py insn.json test-avx.h")
         exit(1)
-    csvfile = open(sys.argv[1], 'r', newline='')
+    with open(sys.argv[1], 'r') as f:
+        mnemonics = json.load(f)['mnemonics']
     with open(sys.argv[2], "w") as outf:
         outf.write("// Generated by test-avx.py. Do not edit.\n")
-        for row in csv.reader(strip_comments(csvfile)):
-            insn = row[0].replace(',', '').split()
-            if insn[0] in ignore:
-                continue
-            cpuid = row[6]
-            if cpuid in archs:
+        for m in mnemonics:
+            for form in m['forms']:
+                if form['isa_set'] not in archs or form['space'] not in ('legacy', 'vex'):
+                    continue
+                insn = form['syntax'].split()[0]
+                if insn in ignore:
+                    continue
                 try:
-                    g = InsnGenerator(insn[0], insn[1:])
+                    g = InsnGenerator(insn, [o[0] for o in form['operands']])
                     for insn in g.gen():
                         outf.write('TEST(%d, "%s", %s)\n' % (n, insn, g.optype))
                         n += 1
                 except SkipInstruction:
                     pass
         outf.write("#undef TEST\n")
-        csvfile.close()
 
 if __name__ == "__main__":
     main()

@@ -9,6 +9,7 @@ tests += {
     'cflags': ['-ffreestanding', '-fno-stack-protector', '-nostdlib'],
   },
   'modify-ldt.c': {},
+  'signal-df.c': {},
   'test-aes.c': {'cflags': ['-O1', '-msse2', '-maes']},
   'test-i386-adcox.c': {'cflags': ['-O2']},
   'test-i386-blendv.c': {'cflags': ['-msse4.1']},
