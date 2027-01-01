@@ -390,6 +390,7 @@ enum {
     CPU_POWERPC_LOGICAL_3_00       = 0x0F000005,
     CPU_POWERPC_LOGICAL_3_10       = 0x0F000006,
     CPU_POWERPC_LOGICAL_3_10_P11   = 0x0F000007,
+    CPU_POWERPC_LOGICAL_3_20       = 0x0F000008,
 };
 
 /* System version register (used on MPC 8xxx)                                */
