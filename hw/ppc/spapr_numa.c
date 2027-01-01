@@ -261,7 +261,6 @@ static void spapr_numa_FORM1_affinity_check(MachineState *machine)
 static void spapr_numa_FORM1_affinity_init(SpaprMachineState *spapr,
                                            MachineState *machine)
 {
-    SpaprMachineClass *smc = SPAPR_MACHINE_GET_CLASS(spapr);
     int nb_numa_nodes = machine->numa_state->num_nodes;
     int i, j;
 
@@ -283,22 +282,17 @@ static void spapr_numa_FORM1_affinity_init(SpaprMachineState *spapr,
         spapr->FORM1_assoc_array[i][0] = cpu_to_be32(FORM1_DIST_REF_POINTS);
 
         for (j = 1; j < FORM1_DIST_REF_POINTS; j++) {
-            uint32_t gpu_assoc = smc->pre_5_1_assoc_refpoints ?
-                                 SPAPR_GPU_NUMA_ID : cpu_to_be32(i);
-            spapr->FORM1_assoc_array[i][j] = gpu_assoc;
+            spapr->FORM1_assoc_array[i][j] = cpu_to_be32(i);
         }
 
         spapr->FORM1_assoc_array[i][FORM1_DIST_REF_POINTS] = cpu_to_be32(i);
     }
 
     /*
-     * Guests pseries-5.1 and older uses zeroed associativity domains,
+     * Guests that have only one NUMA node use zeroed associativity domains,
      * i.e. no domain definition based on NUMA distance input.
-     *
-     * Same thing with guests that have only one NUMA node.
      */
-    if (smc->pre_5_2_numa_associativity ||
-        machine->numa_state->num_nodes <= 1) {
+    if (machine->numa_state->num_nodes <= 1) {
         return;
     }
 
@@ -432,7 +426,6 @@ static void spapr_numa_FORM1_write_rtas_dt(SpaprMachineState *spapr,
                                            void *fdt, int rtas)
 {
     MachineState *ms = MACHINE(spapr);
-    SpaprMachineClass *smc = SPAPR_MACHINE_GET_CLASS(spapr);
     uint32_t refpoints[] = {
         cpu_to_be32(0x4),
         cpu_to_be32(0x3),
@@ -448,35 +441,6 @@ static void spapr_numa_FORM1_write_rtas_dt(SpaprMachineState *spapr,
         cpu_to_be32(maxdomain),
         cpu_to_be32(maxdomain)
     };
-
-    if (smc->pre_5_2_numa_associativity ||
-        ms->numa_state->num_nodes <= 1) {
-        uint32_t legacy_refpoints[] = {
-            cpu_to_be32(0x4),
-            cpu_to_be32(0x4),
-            cpu_to_be32(0x2),
-        };
-        uint32_t legacy_maxdomains[] = {
-            cpu_to_be32(4),
-            cpu_to_be32(0),
-            cpu_to_be32(0),
-            cpu_to_be32(0),
-            cpu_to_be32(maxdomain ? maxdomain : 1),
-        };
-
-        G_STATIC_ASSERT(sizeof(legacy_refpoints) <= sizeof(refpoints));
-        G_STATIC_ASSERT(sizeof(legacy_maxdomains) <= sizeof(maxdomains));
-
-        nr_refpoints = 3;
-
-        memcpy(refpoints, legacy_refpoints, sizeof(legacy_refpoints));
-        memcpy(maxdomains, legacy_maxdomains, sizeof(legacy_maxdomains));
-
-        /* pseries-5.0 and older reference-points array is {0x4, 0x4} */
-        if (smc->pre_5_1_assoc_refpoints) {
-            nr_refpoints = 2;
-        }
-    }
 
     _FDT(fdt_setprop(fdt, rtas, "ibm,associativity-reference-points",
                      refpoints, nr_refpoints * sizeof(refpoints[0])));

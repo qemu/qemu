@@ -2026,6 +2026,7 @@ void pnv_phb4_realize(DeviceState *dev, Error **errp)
 {
     PnvPHB4 *phb = PNV_PHB4(dev);
     XiveSource *xsrc = &phb->xsrc;
+    PnvPHB4Class *phb4c = PNV_PHB4_GET_CLASS(phb);
     int nr_irqs;
     char name[32];
 
@@ -2033,9 +2034,9 @@ void pnv_phb4_realize(DeviceState *dev, Error **errp)
     phb->big_phb = phb->phb_id == 0 || phb->phb_id == 3;
 
     /* Controller Registers */
-    snprintf(name, sizeof(name), "phb4-%d.%d-regs", phb->chip_id,
-             phb->phb_id);
-    memory_region_init_io(&phb->mr_regs, OBJECT(phb), &pnv_phb4_reg_ops, phb,
+    snprintf(name, sizeof(name), "phb%d-%d.%d-regs", phb4c->version,
+             phb->chip_id, phb->phb_id);
+    memory_region_init_io(&phb->mr_regs, OBJECT(phb), phb4c->reg_ops, phb,
                           name, 0x2000);
 
     /* Setup XIVE Source */
@@ -2160,6 +2161,8 @@ static void pnv_phb4_class_init(ObjectClass *klass, const void *data)
     rc->phases.enter = pnv_phb4_reset;
 
     /* Initialize RO-mask of registers */
+    phb4c->version = 4;
+    phb4c->reg_ops = &pnv_phb4_reg_ops;
     pnv_phb4_ro_mask_init(phb4c);
 }
 

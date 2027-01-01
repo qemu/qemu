@@ -1646,6 +1646,12 @@ static uint64_t pnv_xive_tm_read(void *opaque, hwaddr offset, unsigned size)
     return xive_tctx_tm_read(XIVE_PRESENTER(xive), tctx, offset, size);
 }
 
+static bool pnv_xive_tm_accepts(void *opaque, hwaddr addr, unsigned size,
+                                bool is_write, MemTxAttrs attrs)
+{
+    return current_cpu != NULL;
+}
+
 const MemoryRegionOps pnv_xive_tm_ops = {
     .read = pnv_xive_tm_read,
     .write = pnv_xive_tm_write,
@@ -1653,6 +1659,7 @@ const MemoryRegionOps pnv_xive_tm_ops = {
     .valid = {
         .min_access_size = 1,
         .max_access_size = 8,
+        .accepts = pnv_xive_tm_accepts,
     },
     .impl = {
         .min_access_size = 1,

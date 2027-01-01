@@ -744,6 +744,8 @@
                 "POWER10 v2.0")
     POWERPC_DEF("power11_v2.0",  CPU_POWERPC_POWER11_DD20,           POWER11,
                 "POWER11_v2.0")
+    POWERPC_DEF("power12_v1.0",  CPU_POWERPC_POWER12_DD1,            POWER12,
+                "POWER12 v1.0")
 #endif /* defined (TARGET_PPC64) */
 
 /***************************************************************************/
@@ -918,6 +920,7 @@ PowerPCCPUAlias ppc_cpu_aliases[] = {
     { "power9", "power9_v2.2" },
     { "power10", "power10_v2.0" },
     { "power11", "power11_v2.0" },
+    { "power12", "power12_v1.0" },
 #endif
 
     /* Generic PowerPCs */

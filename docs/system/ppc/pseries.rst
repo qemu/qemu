@@ -20,6 +20,7 @@ Supported devices
    - POWER9
    - Power10
    - Power11
+   - Power12
    - Support for POWER5+ also exists, works with correct kernel/userspace
  * Interrupt Controller
     - XICS (POWER8)
@@ -27,6 +28,7 @@ Supported devices
         - POWER9
         - Power10
         - Power11
+        - Power12
  * vPHB PCIe Host bridge.
  * vscsi and vnet devices, compatible with the same devices available on a
    PowerVM hypervisor with VIOS managing LPARs.

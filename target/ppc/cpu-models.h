@@ -352,6 +352,8 @@ enum {
     CPU_POWERPC_POWER10_DD20       = 0x00801200,
     CPU_POWERPC_POWER11_BASE       = 0x00820000,
     CPU_POWERPC_POWER11_DD20       = 0x00821200,
+    CPU_POWERPC_POWER12_BASE       = 0x00830000,
+    CPU_POWERPC_POWER12_DD1        = 0x00831100,
     CPU_POWERPC_970_v22            = 0x00390202,
     CPU_POWERPC_970FX_v10          = 0x00391100,
     CPU_POWERPC_970FX_v20          = 0x003C0200,
@@ -390,6 +392,7 @@ enum {
     CPU_POWERPC_LOGICAL_3_00       = 0x0F000005,
     CPU_POWERPC_LOGICAL_3_10       = 0x0F000006,
     CPU_POWERPC_LOGICAL_3_10_P11   = 0x0F000007,
+    CPU_POWERPC_LOGICAL_3_20       = 0x0F000008,
 };
 
 /* System version register (used on MPC 8xxx)                                */

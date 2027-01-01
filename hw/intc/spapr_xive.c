@@ -227,6 +227,13 @@ static uint64_t spapr_xive_tm_read(void *opaque, hwaddr offset, unsigned size)
     return xive_tctx_tm_read(XIVE_PRESENTER(opaque), tctx, offset, size);
 }
 
+static bool spapr_xive_tm_accepts(void *opaque, hwaddr addr, unsigned size,
+                                  bool is_write, MemTxAttrs attrs)
+{
+    /* The TIMA is banked per thread: it requires a CPU */
+    return current_cpu != NULL;
+}
+
 const MemoryRegionOps spapr_xive_tm_ops = {
     .read = spapr_xive_tm_read,
     .write = spapr_xive_tm_write,
@@ -234,6 +241,7 @@ const MemoryRegionOps spapr_xive_tm_ops = {
     .valid = {
         .min_access_size = 1,
         .max_access_size = 8,
+        .accepts = spapr_xive_tm_accepts,
     },
     .impl = {
         .min_access_size = 1,

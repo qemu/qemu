@@ -1749,8 +1749,7 @@ void powerpc_excp(PowerPCCPU *cpu, int excp)
     case POWERPC_EXCP_POWER7:
     case POWERPC_EXCP_POWER8:
     case POWERPC_EXCP_POWER9:
-    case POWERPC_EXCP_POWER10:
-    case POWERPC_EXCP_POWER11:
+    case POWERPC_EXCP_POWER1x:
         powerpc_excp_books(cpu, excp);
         break;
     case POWERPC_EXCP_PPE42:
@@ -2166,8 +2165,7 @@ static int ppc_next_unmasked_interrupt(CPUPPCState *env)
     case POWERPC_EXCP_POWER8:
         return p8_next_unmasked_interrupt(env, pending_interrupts, lpcr);
     case POWERPC_EXCP_POWER9:
-    case POWERPC_EXCP_POWER10:
-    case POWERPC_EXCP_POWER11:
+    case POWERPC_EXCP_POWER1x:
         return p9_next_unmasked_interrupt(env, pending_interrupts, lpcr);
     default:
         break;
@@ -2530,8 +2528,7 @@ static void ppc_deliver_interrupt(CPUPPCState *env, int interrupt)
     case POWERPC_EXCP_POWER8:
         return p8_deliver_interrupt(env, interrupt);
     case POWERPC_EXCP_POWER9:
-    case POWERPC_EXCP_POWER10:
-    case POWERPC_EXCP_POWER11:
+    case POWERPC_EXCP_POWER1x:
         return p9_deliver_interrupt(env, interrupt);
     default:
         break;
